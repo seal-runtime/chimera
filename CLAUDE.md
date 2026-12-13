@@ -290,15 +290,23 @@ Hot render paths go in the class's own module so methods inline.
 ### Code highlighting
 
 `Code` (inline, and the class for every `<code>` tag) and `CodeBlock` both
-implement the `SourceCode` trait: `source`, `language()`, `highlighted()`, and
+implement the `SourceCode` trait: `source`, `language()`, `highlighted(out)`, and
 parsing their text back. `CodeBlock:copyable()` adds a copy button that the page
 script (`chimera.copy`) runs. They highlight Luwu, Luau and Lua at build time
 with the highlighter in `src/components/code.luwu`, emitting highlight.js class names
 that the theme colors through `syntax_*` tokens. It handles interpolated
 strings, type annotations and built-ins. Other languages load highlight.js from
 a CDN. Blocks record their longest line (`--chimera-code-columns`) so the theme
-can shrink the font slightly to fit. `luwu-highlight` (the Luwu playground's
-TextMate highlighter) was evaluated and rejected here: it needs a JavaScript
+can shrink the font slightly to fit.
+
+A site can bring its own highlighter. `Document:highlighter` and
+`Site:highlighter` take a `Highlighter`, `(source, language) -> string?`.
+`highlighted(out)` asks it first for those three languages, and `nil` leaves
+the code to chimera. The HTML's text must be the source, using only balanced
+`<span>` tags and `&amp; &lt; &gt; &quot; &#39;`, or the build errors. Chimera
+still colors the brackets outside its spans and marks squiggles and hovers on
+it. luwu.org plugs in `luwu-highlight` (the Luwu playground's TextMate
+highlighter) this way. Chimera itself never runs it: it needs a JavaScript
 regex engine, and chimera must not shell out to Node.
 
 `CodeBlock` dedents its source (`CodeBlock.dedent`): write code strings indented

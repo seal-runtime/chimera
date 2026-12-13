@@ -165,6 +165,27 @@ export type PageEntry = {
 }
 
 --[=[
+    A site's own highlighter for the Luwu, Luau and Lua code on its pages. It returns the source as HTML, or `nil` to
+    leave that code to chimera. The HTML's text must be the source exactly. Its only tags are balanced `<span>` and
+    `</span>` tags, and its only entities are `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. A span's attribute values
+    are quoted, or hold no quotes, `<`, `=` or backticks. Anything else stops the build. Chimera still colors the
+    brackets outside its spans and marks squiggles and hovers on it. Markdown export keeps chimera's colors.
+
+    ## Usage
+
+    ```luwu
+    const function shout(source: string, language: string): string?
+        if language ~= "luwu" then
+            return nil
+        end
+        return `<span class="loud">{Text.escape(source)}</span>`
+    end
+    Document("Notes"):highlighter(shout)
+    ```
+]=]
+export type Highlighter = (source: string, language: string) -> string?
+
+--[=[
     Collects rendered HTML. Pretty mode puts block-level children on their own indented lines.
 
     ```luwu
@@ -186,6 +207,8 @@ export class Writer(pretty = false, indent = "  ")
     link_headings = false
     --- The site's pages, top level first; empty outside a site.
     pages: { PageEntry } = {}
+    --- The page's [Highlighter]. Code asks it before chimera's own highlighter.
+    highlighter: Highlighter? = nil
 
     --[=[
         The link from the page being rendered to `path`, a path from the site's root. The link is relative and
