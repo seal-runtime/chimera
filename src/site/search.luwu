@@ -951,29 +951,31 @@ export class Search implements Component
     ]=]
     function attr(self, name: string, value: AttributeValue?): Search
         const text = if type(value) == "string" then value else nil
-        if name == "data-index" or name == "data-root" then
+        
+        match name
+        case is "data-index" | "data-root" then
             return self
-        elseif name == "data-placeholder" then
+        case is "data-placeholder" then
             self.placeholder_text = text or self.placeholder_text
-        elseif name == "data-limit" then
+        case is "data-limit" then
             self.max_results = tonumber(text) or self.max_results
-        elseif name == "data-min-score" then
+        case is "data-min-score" then
             self.minimum_score = tonumber(text) or self.minimum_score
-        elseif name == "data-kinds" then
+        case is "data-kinds" then
             self.shown_kinds = if text then { for kind in string.gmatch(text, "%S+") give kind } else nil
-        elseif name == "data-group" then
+        case is "data-group" then
             self.grouped = text ~= "false"
-        elseif name == "data-snippets" then
+        case is "data-snippets" then
             self.show_snippets = text ~= "false"
-        elseif name == "data-shortcut" then
+        case is "data-shortcut" then
             self.shortcut_key = text
-        elseif name == "data-matchers" then
+        case is "data-matchers" then
             self.matcher_list = {
                 for encoded in string.gmatch(text or "", "%S+")
                 when const matcher = Matcher.decode(encoded)
                 give matcher
             }
-        elseif name == "data-fields" then
+        case is "data-fields" then
             for field, weight in string.gmatch(text or "", "([%w_]+):([%d.]+)") do
                 self.field_weights[field] = tonumber(weight)
             end

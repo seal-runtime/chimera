@@ -54,11 +54,25 @@ export type function ValidLength(value: type): type
     const parts: { string } = {}
     for index = 1, #text do
         const char = string.sub(text, index, index)
-        if char == "(" then
+        --[=[
+            Before:
+            ```luwu
+            if char == "(" then
+                depth += 1
+            elseif char == ")" then
+                depth -= 1
+            elseif char == " " and depth == 0 then
+                table.insert(parts, string.sub(text, part_start, index - 1))
+                part_start = index + 1
+            end
+            ```
+        ]=]
+        match char
+        case is "(" then
             depth += 1
-        elseif char == ")" then
+        case is ")" then
             depth -= 1
-        elseif char == " " and depth == 0 then
+        case is " " when depth == 0 then
             table.insert(parts, string.sub(text, part_start, index - 1))
             part_start = index + 1
         end

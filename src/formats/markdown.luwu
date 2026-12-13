@@ -95,10 +95,23 @@ const VOID_TAGS: { [string]: boolean? } = {
 const function indent_of(line: string): number
     local columns = 0
     for index = 1, #line do
-        const char = string.sub(line, index, index)
-        if char == " " then
+        --[=[
+            Before:
+            ```luwu
+            const char = string.sub(line, index, index)
+            if char == " " then
+                columns += 1
+            elseif char == "\t" then
+                columns += 4 - columns % 4
+            else
+                break
+            end
+            ```
+        ]=]
+        match string.sub(line, index, index)
+        case is " " then
             columns += 1
-        elseif char == "\t" then
+        case is "\t" then
             columns += 4 - columns % 4
         else
             break
@@ -112,10 +125,23 @@ const function dedent_by(line: string, columns: number): string
     local removed = 0
     local index = 1
     while removed < columns and index <= #line do
-        const char = string.sub(line, index, index)
-        if char == " " then
+        --[=[
+            Before:
+            ```luwu
+            const char = string.sub(line, index, index)
+            if char == " " then
+                removed += 1
+            elseif char == "\t" then
+                removed += 4 - removed % 4
+            else
+                break
+            end
+            ```
+        ]=]
+        match string.sub(line, index, index)
+        case is " " then
             removed += 1
-        elseif char == "\t" then
+        case is "\t" then
             removed += 4 - removed % 4
         else
             break
@@ -199,13 +225,31 @@ const function table_cells(line: string): { string }
     local index = 1
     while index <= #row do
         const char = string.sub(row, index, index)
-        if char == "\\" and string.sub(row, index + 1, index + 1) == "|" then
+        --[=[
+            Before:
+            ```luwu
+            if char == "\\" and string.sub(row, index + 1, index + 1) == "|" then
+                table.insert(current, "|")
+                index += 2
+                continue
+            elseif char == "`" then
+                in_code = not in_code
+            elseif char == "|" and not in_code then
+                table.insert(cells, table.concat(current):trim())
+                current = {}
+                index += 1
+                continue
+            end
+            ```
+        ]=]
+        match char
+        case is "\\" when string.sub(row, index + 1, index + 1) == "|" then
             table.insert(current, "|")
             index += 2
             continue
-        elseif char == "`" then
+        case is "`" then
             in_code = not in_code
-        elseif char == "|" and not in_code then
+        case is "|" when not in_code then
             table.insert(cells, table.concat(current):trim())
             current = {}
             index += 1
@@ -528,12 +572,12 @@ export class MarkdownReader
         end
         const block = CodeBlock(source, LANGUAGE_NAMES[name] or "plaintext")
         for position = 2, #words do
-            const setting = words[position]
-            if setting == "copyable" then
+            match words[position]
+            case is "copyable" then
                 block:copyable()
-            elseif setting == "line-numbers" then
+            case is "line-numbers" then
                 block:line_numbers()
-            elseif setting == "plain" then
+            case is "plain" then
                 block:plain()
             end
         end
@@ -752,18 +796,18 @@ export class MarkdownReader
         local at = start
         local close: number? = nil
         while at <= #text do
-            const char = string.sub(text, at, at)
-            if char == "\\" then
+            match string.sub(text, at, at)
+            case is "\\" then
                 at += 2
                 continue
-            elseif char == "`" then
+            case is "`" then
                 const run = string.match(text, "^`+", at) or "`"
                 const _, finish = string.find(text, run, at + #run, true)
                 at = if finish then finish + 1 else at + #run
                 continue
-            elseif char == "[" then
+            case is "[" then
                 depth += 1
-            elseif char == "]" then
+            case is "]" then
                 depth -= 1
                 if depth == 0 then
                     close = at
@@ -855,16 +899,17 @@ export class MarkdownReader
         while at <= #text do
             const char = string.sub(text, at, at)
             const next_char = string.sub(text, at + 1, at + 1)
-            if char == "\\" and next_char == "\n" then
+            match char
+            case is "\\" when next_char == "\n" then
                 flush()
                 table.insert(result, LineBreak())
                 at += 2
                 continue
-            elseif char == "\\" and string.find(next_char, "^%p$") then
+            case is "\\" when string.find(next_char, "^%p$") then
                 table.insert(pending, next_char)
                 at += 2
                 continue
-            elseif char == "\n" then
+            case is "\n" then
                 const before = table.concat(pending)
                 if string.find(before, "  +$") then
                     table.clear(pending)
@@ -876,7 +921,7 @@ export class MarkdownReader
                 end
                 at += 1
                 continue
-            elseif char == "`" then
+            case is "`" then
                 const run = string.match(text, "^`+", at) or "`"
                 local search = at + #run
                 local close: number? = nil
@@ -904,7 +949,7 @@ export class MarkdownReader
                 table.insert(pending, run)
                 at += #run
                 continue
-            elseif char == "!" and next_char == "[" then
+            case is "!" when next_char == "[" then
                 const label, href, title, after = self:link_parts(text, at + 1)
                 if label then
                     flush()
@@ -916,7 +961,7 @@ export class MarkdownReader
                     at = after
                     continue
                 end
-            elseif char == "[" then
+            case is "[" then
                 const label, href, title, after = self:link_parts(text, at)
                 if label then
                     flush()
@@ -928,7 +973,7 @@ export class MarkdownReader
                     at = after
                     continue
                 end
-            elseif char == "<" then
+            case is "<" then
                 const url, url_end = string.match(text, "^<([%a][%w+.%-]*:[^%s<>]*)>()", at)
                 const email, email_end = string.match(text, "^<([^%s@<>]+@[^%s@<>]+)>()", at)
                 if url and url_end then
@@ -951,14 +996,14 @@ export class MarkdownReader
                     at = finish + 1
                     continue
                 end
-            elseif char == "&" then
+            case is "&" then
                 const name, after = string.match(text, "^&(#?%w+);()", at)
                 if name and after when const decoded = decode_entity(name) then
                     table.insert(pending, decoded)
                     at = after
                     continue
                 end
-            elseif char == "*" or char == "_" then
+            case is "*" | "_" then
                 const run = string.match(text, `^%{char}+`, at) or char
                 const before = string.sub(text, at - 1, at - 1)
                 const after_run = string.sub(text, at + #run, at + #run)
@@ -970,10 +1015,13 @@ export class MarkdownReader
                     if const close = self:closing_marker(text, marker, at + size + 1) then
                         flush()
                         const inner = self:inline(string.sub(text, at + size, close - 1))
-                        table.insert(result, if size == 1
-                            then Emphasis(inner)
-                            elseif size == 2 then Strong(inner)
-                            else Strong({ Emphasis(inner) }))
+                        table.insert(
+                            result,
+                            match size
+                                case is 1 then Emphasis(inner)
+                                case is 2 then Strong(inner)
+                                else Strong({ Emphasis(inner) })
+                        )
                         at = close + size
                         continue
                     end
