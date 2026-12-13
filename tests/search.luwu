@@ -269,7 +269,7 @@ const tests: { [string]: () -> () } = {
             const titles = rank_all(browser, { "file" })[1]
             local mentions_only = false
             for _, title in titles do
-                const named = string.find(string.lower(title), "file", 1, true) ~= nil
+                const named = title:casefold():contains("file")
                 if named and mentions_only then
                     error(`{title} names the term but ranks below an entry that only mentions it: `
                         .. table.concat(titles, ", "))

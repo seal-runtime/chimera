@@ -106,7 +106,7 @@ return Page("Compatibility", {
         local fruit = { "apple", "kiwi", "pear" }
 
         local long_names = { for _, name in fruit when #name > 4 give name }
-        table.drop(fruit, "kiwi")
+        table.discard(fruit, "kiwi")
         print(#long_names, #fruit)
     ]====], "luau")
         :line_numbers()
@@ -114,7 +114,7 @@ return Page("Compatibility", {
             Squiggle.error(SourceSpan.on_line(3, 22, 24), COMPREHENSION_ERROR),
             Squiggle.warning(
                 SourceSpan.on_line(4, 1, 10),
-                "LuwuOnlyApi: 'table.drop' only exists in Luwu, but this is a Luau file; rename it to '.luwu' if "
+                "LuwuOnlyApi: 'table.discard' only exists in Luwu, but this is a Luau file; rename it to '.luwu' if "
                     .. "it's Luwu code"
             )
         ),
@@ -125,7 +125,7 @@ return Page("Compatibility", {
     }),
     Paragraph({
         "The parser can't reject library functions because they aren't syntax. Instead the ", Code("LuwuOnlyApi"),
-        " lint warns about Luwu-only functions like ", Code("table.drop"), " and ", Code("class.of"),
+        " lint warns about Luwu-only functions like ", Code("table.discard"), " and ", Code("class.of"),
         " in Luau and Lua files. The language server does the same for Luwu-only directives such as ",
         Code("--!trust"), ".",
     }),

@@ -87,7 +87,7 @@ export class Style
         if value == nil then
             if self.values[property] ~= nil then
                 self.values[property] = nil
-                table.drop(self.names, property, 1)
+                table.discard(self.names, property, 1)
             end
             return self
         end

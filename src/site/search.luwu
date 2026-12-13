@@ -1077,7 +1077,7 @@ type Collecting = {
 const function collapse(text: string): string
     const single = string.gsub(text, "%s+", " ")
     const trimmed = single:trim()
-    return if #trimmed > TEXT_LIMIT then string.sub(trimmed, 1, TEXT_LIMIT) else trimmed
+    return string.textsub(trimmed, 1, TEXT_LIMIT)
 end
 
 const function finish_entry(state: Collecting)

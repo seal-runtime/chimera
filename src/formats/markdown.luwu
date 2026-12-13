@@ -240,7 +240,7 @@ end
 const function lone_opening_tag(line: string): string?
     const name = string.match(line, "^ ? ? ?<([%a][%w%-]*)[^>]*>%s*$")
         or return nil
-    const tag = string.lower(name)
+    const tag = string.lowercase(name)
     if VOID_TAGS[tag] or string.find(line, "/>%s*$") then
         return nil
     end
@@ -305,7 +305,7 @@ export class MarkdownReader
         ```
     ]=]
     public function fence(self, language: string, build: FenceBuilder): MarkdownReader
-        self.fences[string.lower(language)] = build
+        self.fences[string.casefold(language)] = build
         return self
     end
 
@@ -375,7 +375,7 @@ export class MarkdownReader
             const key, value = string.match(line, "^%s*([%w_%-]+)%s*:%s*(.-)%s*$")
             if key and value then
                 const quoted = string.match(value, "^\"(.*)\"$") or string.match(value, "^'(.*)'$")
-                meta[string.lower(key)] = if quoted then (string.gsub(quoted, "\\(.)", "%1")) else value
+                meta[string.casefold(key)] = if quoted then (string.gsub(quoted, "\\(.)", "%1")) else value
             end
         end
         return meta, rest
@@ -520,7 +520,7 @@ export class MarkdownReader
         end
         const source = table.concat(code, "\n")
         const words = { for word in string.gmatch(info, "%S+") give word }
-        const name = string.lower(words[1] or "")
+        const name = string.lowercase(words[1] or "")
         if const build = self.fences[name] then
             const content = build(source, info)
             table.insert(nodes, markup.Fragment(content))
@@ -645,7 +645,7 @@ export class MarkdownReader
                 const line = lines[at]
                 if lone_opening_tag(line) == tag then
                     depth += 1
-                elseif string.find(string.lower(line), `^ ? ? ?</{tag}%s*>%s*$`) then
+                elseif string.find(string.lowercase(line), `^ ? ? ?</{tag}%s*>%s*$`) then
                     depth -= 1
                     if depth == 0 then
                         const wrapper = self:html(`{lines[index]:trim()}</{tag}>`)[1]
@@ -797,7 +797,7 @@ export class MarkdownReader
         if not name or not tag_end then
             return nil
         end
-        const tag = string.lower(name)
+        const tag = string.casefold(name)
         if VOID_TAGS[tag] or string.sub(text, tag_end - 2, tag_end - 2) == "/" then
             return tag_end - 1
         end

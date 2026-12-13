@@ -76,7 +76,7 @@ export type function ValidLength(value: type): type
         if number then
             if unit == "" and tonumber(number) ~= 0 then
                 return types.error("CSS length '" .. part .. "' needs a unit, like '" .. part .. "px'")
-            elseif unit ~= "" and not units[string.lower(unit)] then
+            elseif unit ~= "" and not units[string.casefold(unit)] then
                 return types.error("CSS length '" .. part .. "' has the unknown unit '" .. unit .. "'")
             end
         elseif not keywords[part] and not string.match(part, "^%-?[%a][%w%-]*%(.*%)$") then
@@ -122,7 +122,7 @@ export type function ValidColor(value: type): type
         return value
     end
     if string.match(text, "^%a+$") then
-        const word = string.lower(text)
+        const word = string.casefold(text)
         if word == "currentcolor" or word == "inherit" or word == "initial" or word == "unset" or word == "revert" then
             return value
         end
@@ -134,7 +134,7 @@ export type function ValidColor(value: type): type
         return types.error("'" .. text .. "' isn't a CSS color name")
     end
     const name = string.match(text, "^([%a%-]+)%(.*%)$")
-    if name and functions[string.lower(name)] then
+    if name and functions[string.casefold(name)] then
         return value
     end
     return types.error("'" .. text .. "' isn't a CSS color: use a hex color, a color name or a function like rgb(...)")

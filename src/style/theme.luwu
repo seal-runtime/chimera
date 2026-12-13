@@ -224,7 +224,7 @@ export trait Theme
     function label(self): string
         const words = {
             for word in string.gmatch(self.name, "[^%-_ ]+")
-            give string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2)
+            give string.uppercase(string.textsub(word, 1, 1)) .. string.textsub(word, 2)
         }
         return table.concat(words, " ")
     end

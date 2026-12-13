@@ -197,9 +197,9 @@ return Page("Lints", {
         lint("LuaGuard", {
             Code("if not x then return end"), " on one line, which Luwu can write as ", Code("x or return"), ".",
         }),
-        lint("LuwuOnlyApi", {
-            "a Luwu-only library function, like ", Code("table.drop"), ", used in a ", Code(".luau"), " file.",
-        }),
+        (lint("LuwuOnlyApi", {
+            "a Luwu-only library function, like ", Code("table.discard"), ", used in a ", Code(".luau"), " file.",
+        })),
     }),
 
     h2("Style"),

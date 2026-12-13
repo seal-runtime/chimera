@@ -3,7 +3,7 @@
 --!lint ConstLocal
 
 const markup = require("@core/markup")
-const .{ Element, Container, HtmlElement } = require("@core/markup")
+const .{ Element, Container, HtmlElement, slug } = require("@core/markup")
 const .{ Heading } = require("@elements/text")
 const head_module = require("@elements/head")
 const .{ Head, Title, Meta, ResourceLink, Script, Stylesheet } = require("@elements/head")
@@ -374,7 +374,7 @@ const function theme_tokens(theme: Theme): Style
     return theme
         :palette()
         :variables()
-        :set("color_scheme", string.lower(theme.mode))
+        :set("color_scheme", string.lowercase(theme.mode))
 end
 
 const function theme_option(theme: Theme): ThemeOption
@@ -454,9 +454,8 @@ end
 
 --- An id for a heading reading `text`, unique among the `used` ones.
 const function heading_id(text: string, used: { [string]: boolean }): string
-    const dashed = string.gsub(string.lower(text), "[^%w]+", "-")
-    const trimmed = string.match(dashed, "^%-*(.-)%-*$") or ""
-    const base = if trimmed == "" then "section" else trimmed
+    const slugged = slug(text)
+    const base = if slugged == "" then "section" else slugged
     local candidate = base
     local suffix = 1
     while used[candidate] do

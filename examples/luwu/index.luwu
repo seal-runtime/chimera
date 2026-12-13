@@ -429,13 +429,13 @@ return Page("Luwu", {
 
     h3("Library Extensions"),
     Paragraph({
-        "Luwu adds a few library functions. ", Code("table.drop"), " removes items from a list by value. ",
+        "Luwu adds a few library functions. ", Code("table.discard"), " removes items from a list by value. ",
         "Unlike ", Code("table.remove(t, table.find(t, x))"), ", it doesn't remove the last item when x is missing.",
     }),
     luwu([====[
         const party = { "Ada", "Grace", "Alan" }
 
-        table.drop(party, "Grace")
+        table.discard(party, "Grace")
         print(#party)
     ]====]),
     Paragraph({

@@ -15,8 +15,8 @@ return Page("Library Extensions", {
     Paragraph("Luwu's standard library is Luau's plus a few additions that fix real problems."),
     TableOfContents(),
 
-    h2("table.drop"),
-    Paragraph({ Code("table.drop"), " removes items from a list by value. It returns how many it removed." }),
+    h2("table.discard"),
+    Paragraph({ Code("table.discard"), " removes items from a list by value. It returns how many it removed." }),
     Paragraph("It exists to fix one of Luau's most common bugs."),
 
     h3("The table.remove footgun"),
@@ -40,18 +40,18 @@ return Page("Library Extensions", {
     }),
 
     h3("Removing by value"),
-    Paragraph({ Code("table.drop"), " takes the value itself. A missing value removes nothing:" }),
+    Paragraph({ Code("table.discard"), " takes the value itself. A missing value removes nothing:" }),
     luwu([====[
         const party = { "Ada", "Grace", "Alan" }
 
-        print(table.drop(party, "Linus"), #party)
-        print(table.drop(party, "Grace"), #party)
+        print(table.discard(party, "Linus"), #party)
+        print(table.discard(party, "Grace"), #party)
     ]====]),
     Paragraph("The return value says how many items were removed. Check it when a missing value matters:"),
     luwu([====[
         const inventory = { "sword", "potion" }
 
-        if table.drop(inventory, "key") == 0 then
+        if table.discard(inventory, "key") == 0 then
             print("You don't have a key.")
         end
     ]====]),
@@ -59,7 +59,7 @@ return Page("Library Extensions", {
     luwu([====[
         const queue = { "retry", "retry", "retry", "done" }
 
-        table.drop(queue, "retry", 2)
+        table.discard(queue, "retry", 2)
         print(#queue, queue[1], queue[2])
     ]====]),
 
@@ -70,7 +70,7 @@ return Page("Library Extensions", {
     }),
     CodeBlock([====[
         If this is `nil`, `table.remove` will remove the last element of the array.
-        Consider using `table.drop` instead. If order is not important, use a key/value table for better performance.
+        Consider using `table.discard` instead. If order is not important, use a key/value table for better performance.
     ]====],
         "plaintext"),
     Paragraph({ "Passing nil on purpose, like ", Code("table.remove(t, nil)"), ", doesn't warn." }),
@@ -78,10 +78,10 @@ return Page("Library Extensions", {
     h3("Things to know"),
     UnorderedList({
         ListItem({
-            Code("table.drop"), " compares values like ", Code("table.find"), ", including ", Code("__eq"), ".",
+            Code("table.discard"), " compares values like ", Code("table.find"), ", including ", Code("__eq"), ".",
         }),
         ListItem("The items after a removed one shift down. The list never gets holes."),
-        ListItem("Dropping from a read-only table is an error. So is a count of zero or less."),
+        ListItem("Discarding from a read-only table is an error. So is a count of zero or less."),
         ListItem("If order doesn't matter, a set (a table of values mapped to true) removes faster."),
     }),
 
@@ -134,6 +134,6 @@ string.trim(s: string, mode: ("start" | "end" | "all")?): string
 string.contains(s: string, substring: string): boolean]====]),
 }, "library-extensions.html")
     :describe(
-        "Additions to Luwu's standard library that fix real problems, like table.drop for removing list items "
+        "Additions to Luwu's standard library that fix real problems, like table.discard for removing list items "
         .. "by value."
     )

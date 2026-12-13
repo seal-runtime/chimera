@@ -177,7 +177,7 @@ export class ResourceLink implements Metadata, HtmlElement
         ```
     ]=]
     function icon(href: string): ResourceLink
-        const extension = string.match(string.lower(href), "%.(%w+)$")
+        const extension = string.match(string.casefold(href), "%.(%w+)$")
         return ResourceLink("icon", href):attr("type", if extension then ICON_TYPES[extension] else nil)
     end
 end

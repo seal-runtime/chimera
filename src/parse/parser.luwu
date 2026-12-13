@@ -268,7 +268,7 @@ export class Parser
             return
         end
         self.position = finish
-        const tag = string.lower(name)
+        const tag = string.lowercase(name)
         for index = #self.stack, 1, -1 do
             if self.stack[index]:current_tag() == tag then
                 while #self.stack >= index do
@@ -303,12 +303,12 @@ export class Parser
             if const equals_end = select(2, string.find(html, "^%s*=%s*", self.position)) then
                 self.position = equals_end + 1
                 table.insert(attributes, {
-                    name = string.lower(name),
+                    name = string.lowercase(name),
                     value = decode_entities(self:parse_attribute_value()),
                 })
             else
                 table.insert(attributes, {
-                    name = string.lower(name),
+                    name = string.lowercase(name),
                     value = true,
                 })
             end
@@ -353,7 +353,7 @@ export class Parser
             return
         end
         self.position = after_name
-        const tag = string.lower(name)
+        const tag = string.lowercase(name)
         const attributes, self_closing = self:parse_attributes()
 
         const component: string? = do
@@ -372,7 +372,7 @@ export class Parser
 
         self:close_implied(tag)
         if const raw = RAW_TEXT_TAGS[tag] when not self_closing then
-            const close_start, close_end = string.find(string.lower(self.html), `</{tag}%s*>`, self.position)
+            const close_start, close_end = string.find(string.lowercase(self.html), `</{tag}%s*>`, self.position)
             const text = string.sub(self.html, self.position, (close_start or #self.html + 1) - 1)
             self.position = if close_end then close_end + 1 else #self.html + 1
             if text ~= "" then

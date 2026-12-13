@@ -3,13 +3,12 @@
 --!lint ConstLocal
 
 const markup = require("@core/markup")
-const .{ Element, Component, Container, HtmlElement } = require("@core/markup")
+const .{ Element, Component, Container, HtmlElement, slug } = require("@core/markup")
 type .{ Content, Markup, Writer, MarkdownWriter } = markup
 
 --- Whether `id` is the one a document would generate from `text`, so Markdown can leave it out.
 const function is_generated_id(id: string, text: string): boolean
-    const dashed = string.gsub(string.lower(text), "[^%w]+", "-")
-    return id == (string.match(dashed, "^%-*(.-)%-*$") or "")
+    return id == slug(text)
 end
 
 --- Markdown for inline content wrapped in `marker`, or the element's HTML when it has attributes.

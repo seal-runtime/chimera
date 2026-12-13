@@ -157,6 +157,35 @@ const function json_format_or_error(): JsonFormat
     return json_format or error("chimera's JSON format isn't loaded; require chimera itself", 3)
 end
 
+--- Whether `grapheme` belongs in a slug: an ASCII letter or digit, or any character outside ASCII but whitespace.
+const function is_slug_character(grapheme: string): boolean
+    return string.find(grapheme, "^[%w\128-\255]") ~= nil and grapheme:trim() ~= ""
+end
+
+--[=[
+    `text` in lowercase with every run of spaces and punctuation turned into one dash. Headings get their ids this
+    way and pages their file names. Letters outside ASCII stay in the slug, so headings in any language get
+    readable ids.
+
+    ```luwu
+    slug("Getting Started!")
+    slug("Café Menü")
+    ```
+
+    ```text
+    getting-started
+    café-menü
+    ```
+]=]
+export function slug(text: string): string
+    const marked = table.concat({
+        for _, grapheme in utf8.graphemes(string.lowercase(text))
+        give if is_slug_character(grapheme) then grapheme else "-"
+    })
+    const dashed = string.gsub(marked, "%-+", "-")
+    return string.match(dashed, "^%-*(.-)%-*$") or ""
+end
+
 --- A page of the site, with its path from the site's root and its child pages.
 export type PageEntry = {
     title: string,
@@ -397,7 +426,7 @@ export class Attributes
         if value == nil or value == false then
             if self.values[name] ~= nil then
                 self.values[name] = nil
-                table.drop(self.names, name, 1)
+                table.discard(self.names, name, 1)
             end
             return self
         end
@@ -1091,7 +1120,7 @@ export trait Element needs Markup, Tagged
         ```
     ]=]
     function remove_style_class(self, name: string): Self
-        table.drop(self.style_classes, name, 1)
+        table.discard(self.style_classes, name, 1)
         return self
     end
 
@@ -1126,8 +1155,8 @@ export trait Element needs Markup, Tagged
         ```
     ]=]
     function attr(self, name: string, value: AttributeValue?): Self
-        const lowered = string.lower(name)
-        if lowered == SOURCE_ATTRIBUTE then
+        const lowered = string.casefold(name)
+        if lowered == string.casefold(SOURCE_ATTRIBUTE) then
             return self
         elseif lowered == "class" then
             table.clear(self.style_classes)
@@ -1157,7 +1186,7 @@ export trait Element needs Markup, Tagged
         ```
     ]=]
     function get_attr(self, name: string): (string | boolean)?
-        const lowered = string.lower(name)
+        const lowered = string.casefold(name)
         if lowered == "class" then
             return if #self.style_classes > 0 then table.concat(self.style_classes, " ") else nil
         elseif lowered == "style" then
@@ -1564,7 +1593,9 @@ export trait Element needs Markup, Tagged
         const id = self:get_id()
         const class_name: string = class.name(self)
         const tag = self:current_tag()
-        const parts = { if string.lower(class_name) == tag then class_name else `{class_name}<{tag}>` }
+        const parts = {
+            if string.lowercase(class_name) == tag then class_name else `{class_name}<{tag}>`,
+        }
         if id then
             table.insert(parts, colors.yellow(`#{id}`))
         end
@@ -1810,7 +1841,7 @@ export trait Container needs Element
         ```
     ]=]
     function remove(self, child: Child): Self
-        table.drop(self.children, child, 1)
+        table.discard(self.children, child, 1)
         return self
     end
 
@@ -2188,7 +2219,11 @@ export class Text(content: string) implements Child
     end
 
     function outline(self): string
-        const short = if #self.content > 40 then string.sub(self.content, 1, 37) .. "..." else self.content
+        const short =
+            if string.textlen(self.content) > 40 then
+                string.textsub(self.content, 1, 37) .. "..."
+            else
+                self.content
         return colors.style.dim(string.format("%q", short))
     end
 end

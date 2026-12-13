@@ -5,7 +5,7 @@
 const fs = require("@std/fs")
 const vars = require("@std/env/vars")
 const markup = require("@core/markup")
-const .{ Element, Component, Container, Text } = require("@core/markup")
+const .{ Element, Component, Container, Text, slug } = require("@core/markup")
 const .{ Main, Aside, Div, Header } = require("@elements/layout")
 const .{ Meta } = require("@elements/head")
 const .{ Paragraph } = require("@elements/text")
@@ -30,9 +30,8 @@ end
 
 --- A page's default file: its title in lowercase with dashes.
 const function file_name(title: string): string
-    const dashed = string.gsub(string.lower(title), "[^%w]+", "-")
-    const trimmed = string.match(dashed, "^%-*(.-)%-*$") or ""
-    return (if trimmed == "" then "page" else trimmed) .. ".html"
+    const slugged = slug(title)
+    return (if slugged == "" then "page" else slugged) .. ".html"
 end
 
 --[=[
@@ -68,10 +67,11 @@ end
 
 --- `text` cut at the last whole word that fits in `SUMMARY_LENGTH`, with an ellipsis when anything was cut.
 const function shorten(text: string): string
-    if #text <= SUMMARY_LENGTH then
+    const cut = string.textsub(text, 1, SUMMARY_LENGTH)
+    if cut == text then
         return text
     end
-    const cut = string.sub(text, 1, SUMMARY_LENGTH)
+
     return (string.match(cut, "^(.*%S)%s") or cut) .. "…"
 end
 
