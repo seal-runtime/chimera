@@ -18,6 +18,17 @@
   ],
   "luau-lsp.fflags.enableByDefault": true,
   "luau-lsp.fflags.override": {
-    "DebugLuwuCollections": "true"
+    "DebugLuwuBuiltinClasses": "true",
+    "DebugLuwuTryExpressions": "true",
+    "DebugLuwuMatchExpressions": "true",
+    "DebugLuwuLiteralTypes": "true",
+    "DebugLuwuUnicodeText": "true",
+    "DebugLuwuIntegers": "true"
+  },
+  // search.luwu embeds 2-space JavaScript, which makes VS Code guess 2-space indents for the whole file
+  "[luwu]": {
+    "editor.detectIndentation": false,
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true
   }
 }
