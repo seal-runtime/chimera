@@ -215,7 +215,7 @@ Registered components parse back from HTML as themselves.
 
 ```luwu
 class Callout implements Component, Container
-    function tag(): string
+    shared function tag(): string
         return "aside"
     end
 

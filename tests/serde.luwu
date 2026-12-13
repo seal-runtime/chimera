@@ -49,9 +49,7 @@ end
     `<div class="alert">`. Both read back as a Callout.
 ]=]
 class Callout implements Shape, Container
-    function tag(): string
-        return "aside"
-    end
+    shared const tag = "aside"
 
     function __init(self, content: Content?)
         self
@@ -87,9 +85,7 @@ end
 
 --- A label with JSON of its own, `{ "element": "Badge", "label": "New" }`, instead of its HTML's tree.
 class Badge implements Json
-    function tag(): string
-        return "span"
-    end
+    shared const tag = "span"
 
     function __init(self, label: string?)
         self:attr("data-label", label)

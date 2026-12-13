@@ -211,9 +211,7 @@ return Page("Sites and pages", {
     }),
     CodeBlock([====[
         class ApiFunction implements Component
-            function tag(): string
-                return "div"
-            end
+            shared const tag = "div"
             name = ""
             summary = ""
             function __init(self, name: string?, summary: string?)
@@ -238,18 +236,16 @@ return Page("Sites and pages", {
     h3("Your own matchers"),
     Paragraph({
         "Matching runs in the reader's browser, so a matcher of your own is a class with a little JavaScript. ",
-        Code("source"), " returns a function that scores a query word against a name from 0 to 1. Pages store the ",
+        Code("source"), " holds a function that scores a query word against a name from 0 to 1. Pages store the ",
         "matcher by its class name, so parsed pages find it again:",
     }),
     CodeBlock([====[
         class Suffix(weight: number = 30) implements Matcher
-            function source(self): string?
-                return [=[
-                    function (term, field) {
-                        return field.lower.endsWith(term.lower) ? 1 : 0;
-                    }
-                ]=]
-            end
+            shared source = [=[
+                function (term, field) {
+                    return field.lower.endsWith(term.lower) ? 1 : 0;
+                }
+            ]=]
         end
 
         site:search(Search():matchers({ Exact(), Prefix(), Suffix() }))

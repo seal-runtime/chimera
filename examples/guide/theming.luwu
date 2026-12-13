@@ -75,8 +75,8 @@ return Page("Theming", {
     }),
     CodeBlock([====[
         class Sepia() implements Theme
-            const name = "sepia"
-            const mode = "Light"
+            shared const name = "sepia"
+            shared const mode = "Light"
 
             function palette(self): Palette
                 return Palette {

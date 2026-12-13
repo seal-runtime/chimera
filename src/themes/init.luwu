@@ -9,14 +9,14 @@ const .{ Theme, Palette } = require("@style/theme")
 ---
 --- [document = require("@document/document")]
 export class Light() implements Theme
-    const name = "light"
-    const mode = "Light"
+    shared const name = "light"
+    shared const mode = "Light"
 end
 
 --- A neutral dark theme.
 export class Dark() implements Theme
-    const name = "dark"
-    const mode = "Dark"
+    shared const name = "dark"
+    shared const mode = "Dark"
 
     function palette(self): Palette
         return Palette {

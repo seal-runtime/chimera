@@ -20,9 +20,7 @@ const .{ h1, h2, h3 } = Heading
 
 --- An API reference entry, the way a library's docs would describe a function.
 class ApiFunction implements Component
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     name = ""
     description = ""
@@ -321,9 +319,7 @@ const tests: { [string]: () -> () } = {
 
 --- A custom matcher for the tests: names ending with the term.
 class EndsWith(weight: number = 30) implements Matcher
-    function source(self): string?
-        return "function (term, field) { return field.lower.endsWith(term.lower) ? 1 : 0; }"
-    end
+    shared source = "function (term, field) { return field.lower.endsWith(term.lower) ? 1 : 0; }"
 end
 
 return tests

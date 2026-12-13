@@ -14,9 +14,7 @@ const ALIGNMENT_RULES: { [string]: string? } = {
 
 --- A `"td"` element that holds one data cell of a [TableRow].
 export class TableCell implements Container, HtmlElement
-    function tag(): string
-        return "td"
-    end
+    shared const tag = "td"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -25,9 +23,7 @@ end
 
 --- A `"th"` element that labels a column or row from inside a [TableRow].
 export class TableHeaderCell implements Container, HtmlElement
-    function tag(): string
-        return "th"
-    end
+    shared const tag = "th"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -43,9 +39,7 @@ end
     ```
 ]=]
 export class TableRow implements Element, HtmlElement
-    function tag(): string
-        return "tr"
-    end
+    shared const tag = "tr"
     cells: { TableHeaderCell | TableCell } = {}
 
     function __init(self, cells: { read TableHeaderCell | TableCell | Content }?)
@@ -102,9 +96,7 @@ end
 
 --- A `"thead"` element that groups a [Table]'s header rows.
 export class TableHead implements Element, HtmlElement
-    function tag(): string
-        return "thead"
-    end
+    shared const tag = "thead"
     rows: { TableRow } = {}
 
     function __init(self, rows: { TableRow }?)
@@ -131,9 +123,7 @@ end
 
 --- A `"tbody"` element that groups a [Table]'s body rows.
 export class TableBody implements Element, HtmlElement
-    function tag(): string
-        return "tbody"
-    end
+    shared const tag = "tbody"
     rows: { TableRow } = {}
 
     function __init(self, rows: { TableRow }?)
@@ -160,9 +150,7 @@ end
 
 --- A `"caption"` element that titles a [Table].
 export class TableCaption implements Container, HtmlElement
-    function tag(): string
-        return "caption"
-    end
+    shared const tag = "caption"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -331,9 +319,7 @@ export class TableRecord<Headings>(values: { Content }) end
     ```
 ]=]
 export class Table<Headings = ""> implements Component, HtmlElement
-    function tag(): string
-        return "table"
-    end
+    shared const tag = "table"
     parts: { TablePart } = {}
     columns: { string } = {}
 

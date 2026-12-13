@@ -321,9 +321,7 @@ end
 export class PageLink implements Component, Container
     target: Page? = nil
 
-    function tag(): string
-        return "a"
-    end
+    shared const tag = "a"
 
     --[=[
         Takes a [Page], or a path from the site's root like `"reference/globals.html"` to link without requiring the
@@ -436,9 +434,7 @@ end
     ```
 ]=]
 export class TableOfContents implements Component
-    function tag(): string
-        return "nav"
-    end
+    shared const tag = "nav"
 
     --[=[
         `depth` is the deepest heading level listed; level 1, the page's title, never is. `title` labels the box,
@@ -536,9 +532,7 @@ end
     ```
 ]=]
 export class Breadcrumbs implements Component
-    function tag(): string
-        return "nav"
-    end
+    shared const tag = "nav"
 
     function __init(self)
         self
@@ -573,9 +567,7 @@ end
 
 --- A `"div"` that lays out a [Site]'s sidebar beside each page's `<main>`.
 export class SiteLayout implements Component, Container
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, ...: Content?)
         self

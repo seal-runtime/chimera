@@ -100,9 +100,7 @@ return Page("Layout", {
     }),
     CodeBlock([====[
         class Toolbar implements Component, Layout
-            function tag(): string
-                return "div"
-            end
+            shared const tag = "div"
             function __init(self, content: Content?)
                 self
                     :add(content)

@@ -29,9 +29,7 @@ const MENU_ICON = [=[<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden
     ```
 ]=]
 export class Menu implements Component, Container
-    function tag(): string
-        return "nav"
-    end
+    shared const tag = "nav"
 
     function __init(self, content: Content?)
         self
@@ -70,9 +68,7 @@ end
     ```
 ]=]
 export class Dropdown implements Component
-    function tag(): string
-        return "details"
-    end
+    shared const tag = "details"
     summary: Summary = Summary()
     menu: Div = Div():add_style_class("chimera-dropdown-items")
 
@@ -140,9 +136,7 @@ end
     ```
 ]=]
 export class Toggle implements Component, Container
-    function tag(): string
-        return "button"
-    end
+    shared const tag = "button"
 
     function __init(self, content: Content?, target: Element | string | nil)
         self
@@ -201,9 +195,7 @@ const THEME_ICON = [=[<svg class="chimera-theme-icon" viewBox="0 0 24 24" width=
     ```
 ]=]
 export class ThemeSwitcher implements Component
-    function tag(): string
-        return "details"
-    end
+    shared const tag = "details"
 
     function __init(self)
         self:add_style_class("chimera-theme-switcher")
@@ -239,9 +231,7 @@ end
     ```
 ]=]
 export class Card implements Component, Container
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, title: Content?, content: Content?)
         self:add_style_class("chimera-card")
@@ -252,9 +242,7 @@ export class Card implements Component, Container
     end
 
     --- A card's title labels the card. It isn't a section of the page.
-    function contributes_headings(self): boolean
-        return false
-    end
+    shared contributes_headings = false
 end
 
 --[=[
@@ -276,9 +264,7 @@ end
     [disclosure = require("@elements/disclosure")]
 ]=]
 export class Panel implements Component, Disclosure
-    function tag(): string
-        return "details"
-    end
+    shared const tag = "details"
 
     function __init(self, title: Content?, content: Content?)
         self:add_style_class("chimera-panel")
@@ -298,9 +284,7 @@ export class Panel implements Component, Disclosure
     end
 
     --- Headings inside the panel label its parts. They aren't sections of the page.
-    function contributes_headings(self): boolean
-        return false
-    end
+    shared contributes_headings = false
 end
 
 --[=[
@@ -323,9 +307,7 @@ end
     A field whose value is `nil` is left out, so an optional fact like `death_date` needs no `if` around it.
 ]=]
 export class Infobox implements Component, Container
-    function tag(): string
-        return "aside"
-    end
+    shared const tag = "aside"
 
     function __init(self, title: Content?)
         self:add_style_class("chimera-infobox")
@@ -420,9 +402,7 @@ const LIGHT_TEXT = Color(255, 255, 255)
     ```
 ]=]
 export class Chip implements Component, Container
-    function tag(): string
-        return "span"
-    end
+    shared const tag = "span"
 
     function __init(self, content: Content?)
         self
@@ -519,9 +499,7 @@ end
     ```
 ]=]
 export class Alert implements Component, Container
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, title: Content?, content: Content?)
         self
@@ -553,9 +531,7 @@ export class Alert implements Component, Container
     end
 
     --- An alert's title labels the alert. It isn't a section of the page.
-    function contributes_headings(self): boolean
-        return false
-    end
+    shared contributes_headings = false
 end
 
 --[=[
@@ -580,9 +556,7 @@ export class SiteFooter implements Component, Layout
     private link_columns: Grid? = nil
     private bar: Row? = nil
 
-    public function tag(): string
-        return "footer"
-    end
+    public shared const tag = "footer"
 
     public function __init(self, content: Content?)
         self
@@ -676,9 +650,7 @@ end
     ```
 ]=]
 export class Tab implements Component, Container
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, label: string?, content: Content?)
         self
@@ -716,9 +688,7 @@ end
     ```
 ]=]
 export class Tabs implements Component, Container
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, content: Content?)
         self

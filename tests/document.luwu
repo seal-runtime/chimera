@@ -21,8 +21,8 @@ type .{ Content } = chimera
 
 --- A user-defined theme that restyles buttons on top of the base styles.
 class Sepia() implements Theme
-    const name = "sepia"
-    const mode = "Light"
+    shared const name = "sepia"
+    shared const mode = "Light"
 
     function palette(self): Palette
         return Palette {
@@ -41,9 +41,7 @@ end
 
 --- A user-defined component with its own CSS.
 class Notice implements Component, Container
-    function tag(): string
-        return "aside"
-    end
+    shared const tag = "aside"
 
     function __init(self, content: Content?)
         self
@@ -113,7 +111,7 @@ const tests: { [string]: () -> () } = {
     end,
 
     ["themes are found by name"] = function()
-        equal(if const sepia = Theme.find("sepia") then sepia().name else nil, "sepia")
+        equal(if const sepia = Theme.find("sepia") then sepia.name else nil, "sepia")
         equal(Theme.find("missing"), nil)
     end,
 

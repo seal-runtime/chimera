@@ -67,9 +67,7 @@ const again = Element.nodes_from_json(text)
 
 --@ badge
 class Badge implements Json
-    function tag(): string
-        return "span"
-    end
+    shared const tag = "span"
     function __init(self, label: string?)
         self:attr("data-label", label)
     end
@@ -105,9 +103,7 @@ end
 
 --@ shape
 class NoteCallout implements Shape, Container
-    function tag(): string
-        return "aside"
-    end
+    shared const tag = "aside"
     function __init(self, content: Content?)
         self
             :add_style_class("callout")

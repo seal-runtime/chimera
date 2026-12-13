@@ -18,8 +18,8 @@ const .{ Token, token } = require("@style/token")
     const .{ Theme, Palette, Color } = chimera.style
 
     class Sepia() implements Theme
-        const name = "sepia"
-        const mode = "Light"
+        shared const name = "sepia"
+        shared const mode = "Light"
 
         function palette(self): Palette
             return Palette {
@@ -158,8 +158,6 @@ end
 ]=]
 export type ThemeMode = "Light" | "Dark"
 
-const themes_by_name: { [string]: class<Theme> } = {}
-
 --[=[
     A named look for a document: a [Palette] of tokens plus the base [Rule]s of every element.
 
@@ -177,8 +175,8 @@ const themes_by_name: { [string]: class<Theme> } = {}
     const .{ Theme, Palette, Rule, Color } = chimera.style
 
     class Dracula() implements Theme
-        const name = "dracula"
-        const mode = "Dark"
+        shared const name = "dracula"
+        shared const mode = "Dark"
 
         function palette(self): Palette
             return Palette {
@@ -203,8 +201,11 @@ const themes_by_name: { [string]: class<Theme> } = {}
 ]=]
 export trait Theme
     expect function __init(self)
-    expect const name: string
-    expect const mode: ThemeMode
+    expect shared const name: string
+    expect shared const mode: ThemeMode
+
+    --- Every theme class by name. Parsing a page looks up the theme names on its `<html>` tag here.
+    own classes: { [string]: class<Theme>? } = {}
 
     --- The theme's design tokens. Defaults to the light [Palette]; override it to set your own.
     function palette(self): Palette
@@ -1317,14 +1318,12 @@ export trait Theme
         }
     end
 
-    --- Every theme class is findable by its name with [Theme.find]. Parsing a page looks up the theme names on its
-    --- `<html>` tag there.
     final function __implemented(cls: class<Theme>)
-        const name = cls().name
-        if themes_by_name[name] then
+        const name = cls.name
+        if Theme.classes[name] then
             error(`two theme classes are named '{name}'; rename one so pages can tell them apart`, 2)
         end
-        themes_by_name[name] = cls
+        Theme.classes[name] = cls
     end
 
     --[=[
@@ -1336,7 +1335,7 @@ export trait Theme
         const dark = Theme.find("dark")
         ```
     ]=]
-    final function find(name: string): class<Theme>?
-        return themes_by_name[name]
+    own function find(name: string): class<Theme>?
+        return Theme.classes[name]
     end
 end

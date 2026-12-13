@@ -18,9 +18,7 @@ type .{ Content } = chimera
     feature this way.
 ]=]
 export class Example implements Component, Container
-    function tag(): string
-        return "figure"
-    end
+    shared const tag = "figure"
 
     function __init(self, source: string?, result: Content?)
         self
@@ -32,9 +30,7 @@ export class Example implements Component, Container
     end
 
     --- The headings in a result are part of the example, not of the page.
-    function contributes_headings(self): boolean
-        return false
-    end
+    shared contributes_headings = false
 
     function default_styles(self): { Rule }
         const example = self:style_selector()

@@ -8,9 +8,7 @@ type .{ Content, Markup, MarkdownWriter } = markup
 
 --- A `"li"` element that holds one item of an [UnorderedList] or [OrderedList].
 export class ListItem implements Container, HtmlElement
-    function tag(): string
-        return "li"
-    end
+    shared const tag = "li"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -88,9 +86,7 @@ end
 
     ```luwu
     class Checklist implements chimera.Component, chimera.elements.List
-        function tag(): string
-            return "ul"
-        end
+        shared const tag = "ul"
 
         function __init(self, items: { string }?)
             self:add_style_class("checklist")
@@ -163,9 +159,7 @@ end
 
 --- A `"ul"` element that lists items with bullets.
 export class UnorderedList implements Component, List, HtmlElement
-    function tag(): string
-        return "ul"
-    end
+    shared const tag = "ul"
 
     function markdown(self, out: MarkdownWriter): string
         return list_markdown(self, self.items, out, function()
@@ -182,9 +176,7 @@ end
 
 --- An `"ol"` element that lists items with numbers.
 export class OrderedList implements Component, List, HtmlElement
-    function tag(): string
-        return "ol"
-    end
+    shared const tag = "ol"
 
     function markdown(self, out: MarkdownWriter): string
         const start = tonumber(self:get_attr("start")) or 1
@@ -221,9 +213,7 @@ end
 
 --- A `"dt"` element that names one term of a [DescriptionList].
 export class DescriptionTerm implements Container, Child, HtmlElement
-    function tag(): string
-        return "dt"
-    end
+    shared const tag = "dt"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -232,9 +222,7 @@ end
 
 --- A `"dd"` element that describes the [DescriptionTerm] before it.
 export class DescriptionDetails implements Container, Child, HtmlElement
-    function tag(): string
-        return "dd"
-    end
+    shared const tag = "dd"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -260,9 +248,7 @@ end
     [components = require("@components/components")]
 ]=]
 export class DescriptionList implements Component, Container, HtmlElement
-    function tag(): string
-        return "dl"
-    end
+    shared const tag = "dl"
 
     function __init(self, content: Content?)
         self:add(content)

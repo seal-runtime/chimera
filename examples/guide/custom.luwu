@@ -19,9 +19,7 @@ const example = examples_in("examples/guide/custom.luwu")
 
 --@ callout
 class Callout implements Component, Container
-    function tag(): string
-        return "aside"
-    end
+    shared const tag = "aside"
     function __init(self, title: string?, content: Content?)
         self:add(Strong(title), content)
     end

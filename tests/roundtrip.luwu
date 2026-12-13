@@ -35,9 +35,7 @@ const .{
 
 --- A user-defined leaf element that owns its tag.
 class Rating implements Component, HtmlElement
-    function tag(): string
-        return "x-rating"
-    end
+    shared const tag = "x-rating"
 
     function __init(self, stars: number?)
         self:attr("stars", stars)

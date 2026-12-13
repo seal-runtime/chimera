@@ -522,9 +522,7 @@ const matchers: { [string]: class<Matcher>? } = {}
 
     ```luwu
     class Suffix(weight: number = 30) implements Matcher
-        function source(self): string?
-            return "function (term, field) { return field.lower.endsWith(term.lower) ? 1 : 0; }"
-        end
+        shared source = "function (term, field) { return field.lower.endsWith(term.lower) ? 1 : 0; }"
     end
 
     Search():matchers({ Exact(), Prefix(), Suffix() })
@@ -560,14 +558,10 @@ export trait Matcher
         ## Usage
 
         ```luwu
-        function source(self): string?
-            return "function (term, field) { return field.lower.endsWith(term.lower) ? 1 : 0; }"
-        end
+        shared source = "function (term, field) { return field.lower.endsWith(term.lower) ? 1 : 0; }"
         ```
     ]=]
-    function source(self): string?
-        return nil
-    end
+    shared source: string? = nil
 
     --[=[
         Whether the matcher reads an entry's body text instead of its names. Names (titles, keywords and the page's
@@ -576,22 +570,20 @@ export trait Matcher
         ## Usage
 
         ```luwu
-        function reads_text(self): boolean
-            return true
-        end
+        shared reads_text = true
         ```
     ]=]
-    function reads_text(self): boolean
-        return false
-    end
+    shared reads_text = false
 
-    --- Parsed pages rebuild each matcher class from the name [Search] stores it under, its class name.
+    --- Every matcher class by its class name, the name [Search] stores it under, so parsed pages can rebuild it.
+    own classes: { [string]: class<Matcher>? } = {}
+
     final function __implemented(cls: class<Matcher>)
         const name: string = class.name(cls)
-        if matchers[name] then
+        if Matcher.classes[name] then
             error(`two matcher classes are named '{name}'; rename one so saved searches can tell them apart`, 2)
         end
-        matchers[name] = cls
+        Matcher.classes[name] = cls
     end
 
     --[=[
@@ -604,12 +596,12 @@ export trait Matcher
         Matcher.decode("Typos:25:2")
         ```
     ]=]
-    final function decode(text: string): Matcher?
+    own function decode(text: string): Matcher?
         const name, weight, rest = string.match(text, "^([%w_]+):([%d.]+):?(.*)$")
         if not name then
             return nil
         end
-        const cls = matchers[name] or return nil
+        const cls = Matcher.classes[name] or return nil
         const options = { for value in string.gmatch(rest or "", "[^:]+") give tonumber(value) or 0 }
         return cls(tonumber(weight), table.unpack(options))
     end
@@ -730,9 +722,7 @@ end
     ```
 ]=]
 export class FullText(weight: number = 15) implements Matcher
-    function reads_text(self): boolean
-        return true
-    end
+    shared reads_text = true
 end
 
 
@@ -782,9 +772,7 @@ end
     ```
 ]=]
 export class Search implements Component
-    function tag(): string
-        return "form"
-    end
+    shared const tag = "form"
 
     --- Set with [Search:placeholder].
     placeholder_text = "Search"
@@ -997,10 +985,10 @@ export class Search implements Component
 
     function head_elements(self): { Metadata }?
         const scripts: { Metadata } = { Script(SEARCH_JS) }
-        for _, matcher in self.matcher_list when const source = matcher:source() do
+        for _, matcher in self.matcher_list when const source = matcher.source do
             -- LUWU FIXME: CLASS_TRAIT_BUGS 8, class.name of a trait value is typed as the trait's name
             const name: string = class.name(matcher)
-            const reads_text = if matcher:reads_text() then "true" else "false"
+            const reads_text = if matcher.reads_text then "true" else "false"
             table.insert(scripts, Script(
                 `(window.chimeraMatchers = window.chimeraMatchers || \{\})["{name}"] = `
                     .. `\{ text: {reads_text}, match: {source} \};`
@@ -1144,7 +1132,7 @@ const function collect(node: Markup, state: Collecting, sections: boolean)
         table.insert(state.code, node.source)
         return
     end
-    const inside_sections = sections and (not class.implements(node, Element) or node:contributes_headings())
+    const inside_sections = sections and (not class.implements(node, Element) or node.contributes_headings)
     for _, child in node:child_nodes() do
         collect(child, state, inside_sections)
     end

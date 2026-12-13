@@ -26,9 +26,7 @@ const LINK_ICON = [=[<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden
 
 --- A `"p"` element that holds a paragraph of text.
 export class Paragraph implements Component, Container, HtmlElement
-    function tag(): string
-        return "p"
-    end
+    shared const tag = "p"
 
     function markdown(self, out: MarkdownWriter): string
         if not self:only_attributes() then
@@ -60,9 +58,7 @@ export class Heading implements Component, Container, HtmlElement
     --- The heading's level, 1 to 6.
     level = 1
 
-    function tag(): string
-        return "h1"
-    end
+    shared const tag = "h1"
 
     function __init(self, content: Content?, level: number = 1)
         if level < 1 or level > 6 or level % 1 ~= 0 then
@@ -196,9 +192,7 @@ end
 
 --- A `"span"` element that marks inline text with no meaning of its own, usually to style it.
 export class Span implements Component, Container, HtmlElement
-    function tag(): string
-        return "span"
-    end
+    shared const tag = "span"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -207,12 +201,10 @@ end
 
 --- A `"strong"` element that marks text as important, usually shown in bold.
 export class Strong implements Component, Container, HtmlElement
-    function tag(): string
-        return "strong"
-    end
+    shared const tag = "strong"
 
     function markdown(self, out: MarkdownWriter): string
-        return wrapped(self, self.children, "**", out)
+        return (wrapped(self, self.children, "**", out))
     end
 
     function __init(self, content: Content?)
@@ -222,12 +214,10 @@ end
 
 --- An `"em"` element that stresses text, usually shown in italics.
 export class Emphasis implements Component, Container, HtmlElement
-    function tag(): string
-        return "em"
-    end
+    shared const tag = "em"
 
     function markdown(self, out: MarkdownWriter): string
-        return wrapped(self, self.children, "*", out)
+        return (wrapped(self, self.children, "*", out))
     end
 
     function __init(self, content: Content?)
@@ -237,9 +227,7 @@ end
 
 --- A `"small"` element that holds side comments and fine print.
 export class Small implements Component, Container, HtmlElement
-    function tag(): string
-        return "small"
-    end
+    shared const tag = "small"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -248,9 +236,7 @@ end
 
 --- A `"pre"` element that shows its text's whitespace as written, usually for code blocks.
 export class Preformatted implements Component, Container, HtmlElement
-    function tag(): string
-        return "pre"
-    end
+    shared const tag = "pre"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -259,9 +245,7 @@ end
 
 --- A `"blockquote"` element that quotes a passage from another source.
 export class BlockQuote implements Component, Container, HtmlElement
-    function tag(): string
-        return "blockquote"
-    end
+    shared const tag = "blockquote"
 
     function markdown(self, out: MarkdownWriter): string
         if not self:only_attributes() then
@@ -285,9 +269,7 @@ end
     ```
 ]=]
 export class Link implements Component, Container, HtmlElement
-    function tag(): string
-        return "a"
-    end
+    shared const tag = "a"
 
     function __init(self, content: Content?, href: string?)
         self
@@ -349,9 +331,7 @@ end
 
 --- A `"br"` element that breaks a line of text.
 export class LineBreak implements Component, HtmlElement
-    function tag(): string
-        return "br"
-    end
+    shared const tag = "br"
 
     function __init(self) end
 
@@ -362,9 +342,7 @@ end
 
 --- A `"hr"` element that marks a thematic break, drawn as a horizontal rule.
 export class HorizontalRule implements Component, HtmlElement
-    function tag(): string
-        return "hr"
-    end
+    shared const tag = "hr"
 
     function __init(self) end
 

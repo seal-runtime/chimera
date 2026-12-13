@@ -392,9 +392,7 @@ end
 
 --- A `"body"` element that holds a [Document]'s visible content.
 export class Body implements Container, HtmlElement
-    function tag(): string
-        return "body"
-    end
+    shared const tag = "body"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -432,7 +430,7 @@ const function collect_headings(node: Markup, into: { Element })
     elseif class.implements(node, Element) when node:contents_entry() then
         table.insert(into, node)
     end
-    if class.implements(node, Element) when not node:contributes_headings() then
+    if class.implements(node, Element) when not node.contributes_headings then
         return
     end
     for _, child in node:child_nodes() do
@@ -560,9 +558,7 @@ end
     ```
 ]=]
 export class Document implements Element, HtmlElement
-    function tag(): string
-        return "html"
-    end
+    shared const tag = "html"
     head: Head = Head()
     body: Body = Body()
     --- Set with [Document:default_light_theme].

@@ -115,7 +115,7 @@ later.
 - Typecheck everything in one call: `~/Repositories/luwu-lsp/build/luwu-lsp
   analyze --settings=.vscode/settings.json --defs=.seal/typedefs/globals.d.luau
   $(fd -e luwu . src tests examples --exclude out) init.luwu`. `--settings` turns on the Luwu debug flags
-  that `.vscode/settings.json` enables (`DebugLuwuCollections`), as the editor does. One process checks each module once and
+  that `.vscode/settings.json` enables (`DebugLuwuBuiltinClasses`), as the editor does. One process checks each module once and
   takes under a second. A loop with one process per file re-checks
   `theme.luwu` for every file and takes many seconds. Keep it at zero
   diagnostics, lints included. Lines stay at 120 characters or fewer.
@@ -185,6 +185,11 @@ Where a class belongs:
   Implementing `Component` registers the class by name (its `__implemented`
   hook), and the parser rebuilds it from that attribute. Nothing calls a
   register function: every registry fills itself through `__implemented`.
+  Each registry is an `own` field on the trait it lists (`Component.classes`,
+  `Theme.classes`, `Element.tag_factories`, ...), and the lookups that read one are
+  `own function`s (`Theme.find`, `Element.create`). A per-class constant is a
+  `shared` field, never a method returning a literal (`shared const tag = "div"`,
+  `shared contributes_headings = false`).
 - **site**: components that only make sense inside a `Site` (they read the page
   tree from the `Writer`).
 - **top level**: traits users implement (`Component`, `Container`, `Layout`, `SourceCode`), and `Document` and
@@ -196,12 +201,12 @@ Every node implements `Markup` (`render`, `to_html`, `child_nodes`,
 `display`/`debug`/`__tostring`; a `Child`'s `__tostring` embeds it). The traits, by `needs`:
 
 - `Child`: can sit inside a container (text, comments and every element).
-- `Tagged`: `expect function tag(): string`, a static giving the HTML tag.
+- `Tagged`: `expect shared const tag: string`, the HTML tag the class renders as.
 - `Element needs Markup, Tagged`: attributes, style classes, inline style,
   scoped rules (`style_inside`), events, `default_styles` (CSS the class needs
   once per page), `head_elements` (scripts/links it needs), `lists_headings`,
   `adopt` (taking parsed children), `render_open`/`render`. It re-expects
-  `tag()`; see "Luwu bugs" below. `tooltip(content)` gives any element hover
+  `tag`; see "Luwu bugs" below. `tooltip(content)` gives any element hover
   content: `render_open` writes it as a `<template data-hover="tooltip">`
   that the runtime script shows in the `.chimera-hover` box. The parser and
   readers hand children over through `receive`, which reads that template
@@ -240,7 +245,7 @@ Hot render paths go in the class's own module so methods inline.
   a map, since records can't be iterated.
 - `token(name)` returns a `Token` (`var(--chimera-<name>)`);
   `token("radius"):times(1.5)` gives a `calc()`.
-- `Theme` trait: `expect const name`, `expect const mode: ThemeMode` ("Light" |
+- `Theme` trait: `expect shared const name`, `expect shared const mode: ThemeMode` ("Light" |
   "Dark"), `palette()`,
   `base_styles()` (all built-in element/component CSS lives here, written with
   tokens). Every theme class is findable by name with `Theme.find`.
@@ -342,8 +347,8 @@ luwu-lsp's real hovers: `capture.luwu` asks the server and writes
 
 ### Luwu bugs
 
-Report Luwu bugs with a minimal repro. Open: `Element` repeats `expect function
-tag()` from `Tagged` (`CLASS_TRAIT_BUGS` 1), and `class.name` of a trait-typed value needs a
+Report Luwu bugs with a minimal repro. Open: `Element` repeats `expect shared
+const tag` from `Tagged` (`CLASS_TRAIT_BUGS` 1), and `class.name` of a trait-typed value needs a
 `string` annotation (`CLASS_TRAIT_BUGS` 8).
 
 ### Conventions learned here

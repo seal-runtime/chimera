@@ -12,9 +12,7 @@
     type .{ Content } = chimera
 
     class Callout implements Component, Container
-        function tag(): string
-            return "aside"
-        end
+        shared const tag = "aside"
 
         function __init(self, content: Content?)
             self

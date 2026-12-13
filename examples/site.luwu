@@ -19,9 +19,7 @@ const .{ h1, h2, h3 } = Heading
 
 --- The top of the home page: what chimera is, in one heading and one paragraph, with links to start.
 class Intro implements Component, Container
-    function tag(): string
-        return "section"
-    end
+    shared const tag = "section"
 
     function __init(self, title: string?, summary: Content?, features: { read ListItem | string }?, actions: Content?)
         self:add(

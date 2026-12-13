@@ -20,9 +20,7 @@ type .{ Length } = properties
     ```
 ]=]
 export class Row implements Component, Layout
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, content: Content?)
         self
@@ -43,9 +41,7 @@ end
     ```
 ]=]
 export class Column implements Component, Layout
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, content: Content?)
         self
@@ -65,9 +61,7 @@ end
     ```
 ]=]
 export class Grid implements Component, Layout
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, content: Content?, min_width: Length?)
         self

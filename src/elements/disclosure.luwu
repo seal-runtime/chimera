@@ -8,9 +8,7 @@ type .{ Content, Markup } = markup
 
 --- A `"summary"` element that heads a [Details], visible while its content is hidden.
 export class Summary implements Container, HtmlElement
-    function tag(): string
-        return "summary"
-    end
+    shared const tag = "summary"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -25,9 +23,7 @@ end
 
     ```luwu
     class Spoiler implements Component, Disclosure
-        function tag(): string
-            return "details"
-        end
+        shared const tag = "details"
     end
     ```
 ]=]
@@ -95,9 +91,7 @@ end
     ```
 ]=]
 export class Details implements Component, HtmlElement, Disclosure
-    function tag(): string
-        return "details"
-    end
+    shared const tag = "details"
 
     function __init(self, summary: Summary | Content?, content: Content?)
         if summary ~= nil then

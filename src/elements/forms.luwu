@@ -20,9 +20,7 @@ const ESCAPES: { [string]: string } = {
     ```
 ]=]
 export class Form implements Component, Container, HtmlElement
-    function tag(): string
-        return "form"
-    end
+    shared const tag = "form"
 
     function __init(self, content: Content?, action: string?, method: string?)
         self
@@ -34,9 +32,7 @@ end
 
 --- A `"label"` element that captions the form field whose id is `for_id`.
 export class Label implements Component, Container, HtmlElement
-    function tag(): string
-        return "label"
-    end
+    shared const tag = "label"
 
     function __init(self, content: Content?, for_id: string?)
         self
@@ -55,9 +51,7 @@ end
     ```
 ]=]
 export class Button implements Component, Container, HtmlElement
-    function tag(): string
-        return "button"
-    end
+    shared const tag = "button"
 
     function __init(self, content: Content?, button_type: string?)
         self
@@ -96,9 +90,7 @@ end
     ```
 ]=]
 export class Input implements Component, HtmlElement
-    function tag(): string
-        return "input"
-    end
+    shared const tag = "input"
 
     function __init(self, input_type: string?, name: string?, value: AttributeValue?)
         self
@@ -205,9 +197,7 @@ end
 
 --- A `"textarea"` element that takes multi-line text input.
 export class TextArea implements Component, HtmlElement
-    function tag(): string
-        return "textarea"
-    end
+    shared const tag = "textarea"
     text = ""
 
     function __init(self, name: string?, text: string?)
@@ -237,9 +227,7 @@ end
 
 --- An `"option"` element that offers one choice in a [Select].
 export class Option implements Element, HtmlElement
-    function tag(): string
-        return "option"
-    end
+    shared const tag = "option"
     label = ""
 
     function __init(self, label: string?, value: string?)
@@ -299,9 +287,7 @@ end
     ```
 ]=]
 export class Select implements Component, HtmlElement
-    function tag(): string
-        return "select"
-    end
+    shared const tag = "select"
     options: { Option } = {}
 
     function __init(self, name: string?, options: { read Option | string }?)

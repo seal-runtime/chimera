@@ -17,9 +17,7 @@ const ESCAPES: { [string]: string } = {
 
 --- A `"title"` element that names the page in the browser tab.
 export class Title implements Metadata, HtmlElement
-    function tag(): string
-        return "title"
-    end
+    shared const tag = "title"
     text = ""
 
     function __init(self, text: string?)
@@ -60,9 +58,7 @@ end
     ```
 ]=]
 export class Meta implements Metadata, HtmlElement
-    function tag(): string
-        return "meta"
-    end
+    shared const tag = "meta"
 
     function __init(self, name: string?, content: string?)
         self
@@ -141,9 +137,7 @@ const ICON_TYPES: { [string]: string? } = {
     ```
 ]=]
 export class ResourceLink implements Metadata, HtmlElement
-    function tag(): string
-        return "link"
-    end
+    shared const tag = "link"
 
     function __init(self, rel: string?, href: string?)
         self
@@ -197,9 +191,7 @@ end
     ```
 ]=]
 export class Script implements Component, Metadata, HtmlElement
-    function tag(): string
-        return "script"
-    end
+    shared const tag = "script"
     code = ""
 
     function __init(self, code: string?, src: string?)
@@ -283,9 +275,7 @@ end
     ```
 ]=]
 export class Stylesheet implements Component, Metadata, HtmlElement
-    function tag(): string
-        return "style"
-    end
+    shared const tag = "style"
     rules: { Rule } = {}
 
     function __init(self, css: string | { read Rule } | nil)
@@ -404,9 +394,7 @@ end
     ```
 ]=]
 export class Head implements Element, HtmlElement
-    function tag(): string
-        return "head"
-    end
+    shared const tag = "head"
     items: { Metadata } = {}
 
     function __init(self, items: { read Metadata }?)

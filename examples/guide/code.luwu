@@ -123,9 +123,7 @@ return Page("Code", {
     }),
     CodeBlock([====[
         class FileSnippet implements SourceCode
-            function tag(): string
-                return "figure"
-            end
+            shared const tag = "figure"
             function __init(self, file: string?, source: string?, language: Language?)
                 self.source = source or ""
                 self

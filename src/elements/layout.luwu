@@ -29,9 +29,7 @@ const ARRANGEMENTS = { "chimera-row", "chimera-column", "chimera-grid" }
 
     ```luwu
     class Toolbar implements Component, Layout
-        function tag(): string
-            return "div"
-        end
+        shared const tag = "div"
 
         function __init(self, content: Content?)
             self
@@ -158,9 +156,7 @@ end
     ```
 ]=]
 export class Div implements Component, Layout, HtmlElement
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -169,9 +165,7 @@ end
 
 --- A `"section"` element that groups one part of a page, usually under a heading.
 export class Section implements Component, Layout, HtmlElement
-    function tag(): string
-        return "section"
-    end
+    shared const tag = "section"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -180,9 +174,7 @@ end
 
 --- An `"article"` element that holds self-contained content, like a post or a card.
 export class Article implements Component, Layout, HtmlElement
-    function tag(): string
-        return "article"
-    end
+    shared const tag = "article"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -191,9 +183,7 @@ end
 
 --- An `"aside"` element that holds content beside the main flow, like a sidebar.
 export class Aside implements Component, Layout, HtmlElement
-    function tag(): string
-        return "aside"
-    end
+    shared const tag = "aside"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -202,9 +192,7 @@ end
 
 --- A `"header"` element that introduces a page or section, usually with its title and navigation.
 export class Header implements Component, Layout, HtmlElement
-    function tag(): string
-        return "header"
-    end
+    shared const tag = "header"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -213,9 +201,7 @@ end
 
 --- A `"footer"` element that closes a page or section, usually with credits or links.
 export class Footer implements Component, Layout, HtmlElement
-    function tag(): string
-        return "footer"
-    end
+    shared const tag = "footer"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -224,9 +210,7 @@ end
 
 --- A `"main"` element that holds the page's main content; a page should have one.
 export class Main implements Component, Layout, HtmlElement
-    function tag(): string
-        return "main"
-    end
+    shared const tag = "main"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -244,9 +228,7 @@ end
 --- A `"nav"` element that holds navigation links. See [Menu][components.Menu] for a styled navigation bar.
 --- [components = require("@components/components")]
 export class Navigation implements Component, Layout, HtmlElement
-    function tag(): string
-        return "nav"
-    end
+    shared const tag = "nav"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -255,9 +237,7 @@ end
 
 --- A `"figure"` element that holds an illustration, diagram or code listing, with an optional [FigureCaption].
 export class Figure implements Component, Layout, HtmlElement
-    function tag(): string
-        return "figure"
-    end
+    shared const tag = "figure"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -266,9 +246,7 @@ end
 
 --- A `"figcaption"` element that captions a [Figure].
 export class FigureCaption implements Component, Container, HtmlElement
-    function tag(): string
-        return "figcaption"
-    end
+    shared const tag = "figcaption"
 
     function __init(self, content: Content?)
         self:add(content)
@@ -283,9 +261,7 @@ end
     ```
 ]=]
 export class Image implements Component, HtmlElement
-    function tag(): string
-        return "img"
-    end
+    shared const tag = "img"
 
     function __init(self, src: string?, alt: string?)
         self

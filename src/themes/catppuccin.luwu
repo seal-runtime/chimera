@@ -24,8 +24,8 @@ const .{ Theme, Palette } = require("@style/theme")
 
     ```luwu
     class Midnight() implements catppuccin.Flavor
-        const name = "midnight"
-        const mode = "Dark"
+        shared const name = "midnight"
+        shared const mode = "Dark"
         base = Color.hex("#0b0b12")
         mantle = Color.hex("#08080d")
     end
@@ -96,8 +96,8 @@ end
 
 --- The Catppuccin Latte theme, the light flavor.
 export class Latte() implements Flavor
-    const name = "catppuccin-latte"
-    const mode = "Light"
+    shared const name = "catppuccin-latte"
+    shared const mode = "Light"
     rosewater = Color.hex("#dc8a78")
     flamingo = Color.hex("#dd7878")
     pink = Color.hex("#ea76cb")
@@ -129,8 +129,8 @@ end
 
 --- The Catppuccin Frappé theme, the lightest dark flavor.
 export class Frappe() implements Flavor
-    const name = "catppuccin-frappe"
-    const mode = "Dark"
+    shared const name = "catppuccin-frappe"
+    shared const mode = "Dark"
     rosewater = Color.hex("#f2d5cf")
     flamingo = Color.hex("#eebebe")
     pink = Color.hex("#f4b8e4")
@@ -166,8 +166,8 @@ end
 
 --- The Catppuccin Macchiato theme, between Frappé and Mocha.
 export class Macchiato() implements Flavor
-    const name = "catppuccin-macchiato"
-    const mode = "Dark"
+    shared const name = "catppuccin-macchiato"
+    shared const mode = "Dark"
     rosewater = Color.hex("#f4dbd6")
     flamingo = Color.hex("#f0c6c6")
     pink = Color.hex("#f5bde6")
@@ -199,6 +199,6 @@ end
 
 --- The Catppuccin Mocha theme, the darkest flavor.
 export class Mocha() implements Flavor
-    const name = "catppuccin-mocha"
-    const mode = "Dark"
+    shared const name = "catppuccin-mocha"
+    shared const mode = "Dark"
 end

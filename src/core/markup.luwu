@@ -275,9 +275,7 @@ end
 
     ```luwu
     class Note implements Component, Container
-        function tag(): string
-            return "aside"
-        end
+        shared const tag = "aside"
 
         function markdown(self, out: MarkdownWriter): string
             return `> **Note:** {out:inline(self.children)}`
@@ -869,32 +867,25 @@ export trait Child needs Markup
     end
 end
 
-const element_factories: { [string]: () -> Element } = {}
-const component_factories: { [string]: () -> Element } = {}
-const component_names: { [class]: string } = {}
---- Classes that parse from their tag alone, so they never render a `data-element`.
-const plain_classes: { [class]: boolean? } = {}
-const selectors: { [class]: string } = {}
+const selectors: { [class]: string? } = {}
 local last_auto_id = 0
 
 --[=[
-    Names the HTML tag a class renders as, through a static `tag` function. Every element class implements it.
+    Names the HTML tag a class renders as in a shared `tag` field, which every element class sets.
     Registering a class reads it without creating an instance.
 
     ## Usage
 
     ```luwu
     class Callout implements chimera.Component, chimera.Container
-        function tag(): string
-            return "aside"
-        end
+        shared const tag = "aside"
     end
 
-    Callout.tag()
+    Callout.tag
     ```
 ]=]
 export trait Tagged
-    expect function tag(): string
+    expect shared const tag: string
 end
 
 --[=[
@@ -906,15 +897,13 @@ end
 
     Custom elements implement [Component]. It includes [Element]. Leave [Child] out, implementing [Element] or
     [Container] alone, only for a part that belongs inside one parent, like a [ListItem][lists.ListItem] in a list.
-    Implement the static `tag`, and give the class a constructor that works with no arguments: the
+    Set the shared `tag` field, and give the class a constructor that works with no arguments: the
     [Parser][parser.Parser] calls it.
 
     ```luwu
     --- A tab of a `Tabs` element; a `Div` can't hold one.
     class Tab implements chimera.Container
-        function tag(): string
-            return "section"
-        end
+        shared const tag = "section"
 
         function __init(self, label: string?, content: chimera.Content?)
             self
@@ -978,7 +967,10 @@ end
 export trait Element needs Markup, Tagged
     expect function __init(self)
     -- LUWU FIXME: repeated from Tagged so `class<Element>` sees it (luwu CLASS_TRAIT_BUGS.CLAUDE.md, bug 1).
-    expect function tag(): string
+    expect shared const tag: string
+
+    --- What the parser builds for each tag, filled by [Element.register_tag] and every [HtmlElement].
+    own tag_factories: { [string]: (() -> Element)? } = {}
 
     attributes: Attributes = Attributes()
     style_classes: { string } = {}
@@ -1263,7 +1255,7 @@ export trait Element needs Markup, Tagged
     end
 
     --[=[
-        The tag this element renders as. Defaults to the class's static `tag`; override it for classes whose
+        The tag this element renders as. Defaults to the class's shared `tag`; override it for classes whose
         tag depends on the element, like a `Heading`'s level.
 
         ## Usage
@@ -1273,7 +1265,7 @@ export trait Element needs Markup, Tagged
         ```
     ]=]
     function current_tag(self): string
-        return self.tag()
+        return self.tag
     end
 
     --[=[
@@ -1285,9 +1277,7 @@ export trait Element needs Markup, Tagged
 
         ```luwu
         class Callout implements Component, Container
-            function tag(): string
-                return "aside"
-            end
+            shared const tag = "aside"
 
             function default_styles(self): { Rule }
                 return { Rule(self:style_selector(), { padding = "1rem" }) }
@@ -1300,7 +1290,7 @@ export trait Element needs Markup, Tagged
         ```
     ]=]
     function style_selector(self): string
-        if const component = component_names[class.of(self)] then
+        if const component = Component.names[class.of(self)] then
             return `[data-element="{component}"]`
         end
         return self:current_tag()
@@ -1335,9 +1325,7 @@ export trait Element needs Markup, Tagged
 
         ```luwu
         class Callout implements Component, Container
-            function tag(): string
-                return "aside"
-            end
+            shared const tag = "aside"
 
             function default_styles(self): { Rule }
                 return {
@@ -1402,14 +1390,10 @@ export trait Element needs Markup, Tagged
         ## Usage
 
         ```luwu
-        function contributes_headings(self): boolean
-            return false
-        end
+        shared contributes_headings = false
         ```
     ]=]
-    function contributes_headings(self): boolean
-        return true
-    end
+    shared contributes_headings = true
 
     --[=[
         The entry this element adds to the page's table of contents, for a part of the page readers jump to that
@@ -1597,7 +1581,7 @@ export trait Element needs Markup, Tagged
 
     final function render_open(self, out: Writer)
         out:write(`<{self:current_tag()}`)
-        if const component = component_names[class.of(self)] then
+        if const component = Component.names[class.of(self)] then
             out:write(` data-element="{component}"`)
         end
         self.attributes:render(out)
@@ -1654,8 +1638,8 @@ export trait Element needs Markup, Tagged
         end)
         ```
     ]=]
-    final function register_tag(tag: string, create: () -> Element)
-        element_factories[tag] = create
+    own function register_tag(tag: string, create: () -> Element)
+        Element.tag_factories[tag] = create
     end
 
     --[=[
@@ -1670,13 +1654,13 @@ export trait Element needs Markup, Tagged
         Element.create("x-widget")
         ```
     ]=]
-    final function create(tag: string, component: string?): Element
-        if const create = if component then component_factories[component] else nil then
-            return create()
-        elseif const factory = element_factories[string.lower(tag)] then
+    own function create(tag: string, component: string?): Element
+        if const cls = if component then Component.classes[component] else nil then
+            return cls()
+        elseif const factory = Element.tag_factories[string.casefold(tag)] then
             return factory()
         end
-        return Tag(string.lower(tag))
+        return Tag(string.lowercase(tag))
     end
 
     --[=[
@@ -1691,7 +1675,7 @@ export trait Element needs Markup, Tagged
         const nodes, warnings = Element.nodes_from_json(fs.readfile("card.json"))
         ```
     ]=]
-    final function nodes_from_json(
+    own function nodes_from_json(
         data: string | JsonNode | { JsonNode },
         recognize_shapes: boolean = true
     ): ({ Markup }, { string })
@@ -1708,7 +1692,7 @@ export trait Element needs Markup, Tagged
         Element.is_void("img")
         ```
     ]=]
-    final function is_void(tag: string): boolean
+    own function is_void(tag: string): boolean
         return VOID_TAGS[tag] == true
     end
 
@@ -1716,21 +1700,21 @@ export trait Element needs Markup, Tagged
         The CSS selector matching every element of `cls`: its `data-element` for components,
         otherwise every tag registered for it (`h1, h2, ...` for headings).
     ]=]
-    final function style_selector_of(cls: class<Element>): string
+    own function style_selector_of(cls: class<Element>): string
         if const cached = selectors[cls] then
             return cached
         end
         const selector = do
-            if const component = component_names[cls] then
+            if const component = Component.names[cls] then
                 give `[data-element="{component}"]`
             end
             const tags = {
-                for tag, factory in element_factories
+                for tag, factory in Element.tag_factories
                 when class.of(factory()) == cls
                 give tag
             }
             if #tags == 0 then
-                give cls.tag()
+                give cls.tag
             end
             table.sort(tags)
             give table.concat(tags, ", ")
@@ -1750,9 +1734,7 @@ end
 
     ```luwu
     class Panel implements chimera.Component, chimera.Container
-        function tag(): string
-            return "section"
-        end
+        shared const tag = "section"
 
         function __init(self, title: string?, content: chimera.Content?)
             self:add_style_class("panel")
@@ -1898,9 +1880,6 @@ export trait Container needs Element
     end
 end
 
---- Every component class by name. Two classes with one name would render the same `data-element`.
-const component_classes: { [string]: class<Component>? } = {}
-
 --[=[
     A custom element that can go anywhere content goes: inside any [Container], or in a page's body. The trait to
     implement for your own elements.
@@ -1915,9 +1894,7 @@ const component_classes: { [string]: class<Component>? } = {}
     const .{ Component, Container, style.{ Rule } } = chimera
 
     class Badge implements Component
-        function tag(): string
-            return "span"
-        end
+        shared const tag = "span"
 
         function __init(self, label: string?)
             self
@@ -1927,9 +1904,7 @@ const component_classes: { [string]: class<Component>? } = {}
     end
 
     class Callout implements Component, Container
-        function tag(): string
-            return "aside"
-        end
+        shared const tag = "aside"
 
         function __init(self, content: chimera.Content?)
             self
@@ -1950,19 +1925,21 @@ const component_classes: { [string]: class<Component>? } = {}
 export trait Component needs Element, Child
     expect function __init(self)
 
+    --- Every component class by name. Two classes with one name would render the same `data-element`.
+    own classes: { [string]: class<Component>? } = {}
+    --- The `data-element` each component class renders with. An [HtmlElement] renders none.
+    own names: { [class]: string? } = {}
+
     --- Every component survives parsing: it renders with its class name in `data-element`, and the parser builds
     --- the class again from that name, even though its tag is a common one like `div`.
     final function __implemented(cls: class<Component>)
         const name: string = class.name(cls)
-        if component_classes[name] then
+        if Component.classes[name] then
             error(`two component classes are named '{name}'; rename one so parsed HTML can tell them apart`, 2)
         end
-        component_classes[name] = cls
-        component_factories[name] = function()
-            return cls()
-        end
-        if not plain_classes[cls] then
-            component_names[cls] = name
+        Component.classes[name] = cls
+        if not HtmlElement.classes[cls] then
+            Component.names[cls] = name
         end
     end
 end
@@ -1978,21 +1955,22 @@ end
 
     ```luwu
     class Rating implements HtmlElement, Component
-        function tag(): string
-            return "meter"
-        end
+        shared const tag = "meter"
     end
     ```
 ]=]
 export trait HtmlElement needs Element
     -- LUWU FIXME: repeated from Element so `class<HtmlElement>` sees them (luwu CLASS_TRAIT_BUGS.CLAUDE.md, bug 1).
     expect function __init(self)
-    expect function tag(): string
+    expect shared const tag: string
+
+    --- Classes that parse from their tag alone, so they never render a `data-element`.
+    own classes: { [class]: true? } = {}
 
     final function __implemented(cls: class<HtmlElement>)
-        plain_classes[cls] = true
-        component_names[cls] = nil
-        element_factories[cls.tag()] = function()
+        HtmlElement.classes[cls] = true
+        Component.names[cls] = nil
+        Element.tag_factories[cls.tag] = function()
             return cls()
         end
     end
@@ -2039,9 +2017,7 @@ end
 
     ```luwu
     class Callout implements Shape, Container
-        function tag(): string
-            return "aside"
-        end
+        shared const tag = "aside"
 
         function recognize(node: Element): Shape?
             if class.isinstance(node, BlockQuote) when const first = node.children[1] then
@@ -2056,9 +2032,11 @@ export trait Shape needs Component
     --- The component `node` stands for, or nil when `node` doesn't have this shape.
     expect function recognize(node: Element): Shape?
 
-    --- Every parser tries each shape class on the elements it reads.
+    --- Every shape class, in the order they were defined. Every parser tries each one on the elements it reads.
+    own classes: { class<Shape> } = {}
+
     final function __implemented(cls: class<Shape>)
-        table.insert(shapes, cls)
+        table.insert(Shape.classes, cls)
     end
 
     --[=[
@@ -2072,7 +2050,7 @@ export trait Shape needs Component
         const page = Shape.recognize_all(Parser():recognize_shapes(false):parse(html)[1])
         ```
     ]=]
-    final function recognize_all(node: Markup): Markup
+    own function recognize_all(node: Markup): Markup
         return recognize(node)
     end
 end
@@ -2093,9 +2071,7 @@ const json_classes: { [string]: class<Json>? } = {}
 
     ```luwu
     class Badge(label: string = "") implements Json
-        function tag(): string
-            return "span"
-        end
+        shared const tag = "span"
         function render(self, out: Writer)
             out:write(`<span data-element="Badge">{Text.escape(self.label)}</span>`)
         end
@@ -2119,12 +2095,15 @@ export trait Json needs Component
     --- plain tree.
     expect function from_json(data: JsonNode): Json?
 
+    --- Every [Json] component class by name, for readers of chimera's JSON. Look one up with [Json.find].
+    own classes: { [string]: class<Json>? } = {}
+
     final function __implemented(cls: class<Json>)
         const name: string = class.name(cls)
-        if json_classes[name] then
+        if Json.classes[name] then
             error(`two Json classes are named '{name}'; rename one so JSON can tell them apart`, 2)
         end
-        json_classes[name] = cls
+        Json.classes[name] = cls
     end
 
     --[=[
@@ -2138,8 +2117,8 @@ export trait Json needs Component
         end
         ```
     ]=]
-    final function find(name: string): class<Json>?
-        return json_classes[name]
+    own function find(name: string): class<Json>?
+        return Json.classes[name]
     end
 end
 
@@ -2152,9 +2131,7 @@ end
 
     ```luwu
     class Canonical implements chimera.core.Metadata
-        function tag(): string
-            return "link"
-        end
+        shared const tag = "link"
 
         function __init(self, href: string?)
             self
@@ -2310,13 +2287,11 @@ end
 export class Tag implements Child, Container
     tag_name = "div"
 
-    function tag(): string
-        return "div"
-    end
+    shared const tag = "div"
 
     function __init(self, tag: string?, content: Content?)
         if tag then
-            self.tag_name = string.lower(tag)
+            self.tag_name = string.lowercase(tag)
         end
         self:add(content)
     end
