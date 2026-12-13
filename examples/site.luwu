@@ -160,7 +160,7 @@ home:add(
         topic(guide_page("guide/code.html"), "Luwu highlighting at build time, squiggles and hovers."),
         topic(guide_page("guide/theming.html"), "Light and dark defaults, Catppuccin, and themes of your own."),
         topic(guide_page("guide/styling.html"), "Typed CSS that reads theme tokens."),
-        topic(guide_page("guide/custom-components.html"), "Your own components, written once as classes."),
+        (topic(guide_page("guide/custom-components.html"), "Your own components, written once as classes.")),
     }, "16rem"),
 
     Paragraph({

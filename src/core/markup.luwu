@@ -735,7 +735,7 @@ export trait Markup
         ```
     ]=]
     function markdown(self, out: MarkdownWriter): string
-        return self:to_html()
+        return (self:to_html())
     end
 
     --[=[
@@ -1412,7 +1412,7 @@ export trait Element needs Markup, Tagged
 
     --[=[
         Whether the headings inside this element appear in the page's table of contents. True by default. A
-        [Card][components.Card] returns false: its title labels the box, not a section of the page.
+        [Card][components.Card] sets it to false: its title labels the box, not a section of the page.
 
         [components = require("@components/components")]
 
@@ -2007,8 +2007,6 @@ export trait HtmlElement needs Element
     end
 end
 
-const shapes: { class<Shape> } = {}
-
 const function recognize(node: Markup): Markup
     if class.implements(node, Container) then
         for index, child in node.children do
@@ -2023,7 +2021,7 @@ const function recognize(node: Markup): Markup
         end
     end
     if class.implements(node, Element) then
-        for _, cls in shapes do
+        for _, cls in Shape.classes do
             if const found = cls.recognize(node) when not rawequal(found, node) then
                 return found
             end
@@ -2085,8 +2083,6 @@ export trait Shape needs Component
         return recognize(node)
     end
 end
-
-const json_classes: { [string]: class<Json>? } = {}
 
 --[=[
     A component with JSON of its own. By default a component's JSON is the tree its HTML has, which is exact but

@@ -204,7 +204,7 @@ const function closing_paren(source: string, tokens: { Token }, open: number): n
             depth += 1
         elseif is_symbol(source, tokens[index], ")") then
             depth -= 1
-            depth == 0 and return index
+            return index if depth == 0
         end
     end
     return #tokens
@@ -222,7 +222,8 @@ const function inline_call_end(source: string, tokens: { Token }, first: number)
     local last = closing_paren(source, tokens, first + 1)
     while
         is_symbol(source, tokens[last + 1], ":.")
-        and tokens[last + 2] and tokens[last + 2].kind == "word"
+        and tokens[last + 2]
+        and tokens[last + 2].kind == "word"
         and is_symbol(source, tokens[last + 3], "(")
     do
         last = closing_paren(source, tokens, last + 3)
@@ -256,7 +257,7 @@ const function list_opener(source: string, tokens: { Token }, index: number): nu
         if is_symbol(source, tokens[opener], ")]}") then
             depth += 1
         elseif is_symbol(source, tokens[opener], "([{") then
-            depth == 0 and return opener
+            return opener if depth == 0
             depth -= 1
         end
     end
@@ -274,9 +275,10 @@ end
 ]=]
 const function in_content_list(source: string, tokens: { Token }, index: number): boolean
     const opener = list_opener(source, tokens, index) or return false
-    is_symbol(source, tokens[opener], "[") and return false
-    is_component_name(source, tokens[opener - 1]) and return true
-    return is_symbol(source, tokens[opener], "{")
+    return false if is_symbol(source, tokens[opener], "[")
+    return true if is_component_name(source, tokens[opener - 1])
+    return
+        is_symbol(source, tokens[opener], "{")
         and is_symbol(source, tokens[opener - 1], "(")
         and is_component_name(source, tokens[opener - 2])
 end
@@ -332,7 +334,8 @@ const function interpolated(source: string, tokens: { Token }, pieces: { Piece }
         const text = piece_text(source, tokens, piece)
         const leading = string.match(text, "^[%s,.;:!?)]*") or ""
         const rest = string.sub(text, #leading + 1)
-        const joins_word = leading == ""
+        const joins_word =
+            leading == ""
             and string.find(rest, "^[%w_]") ~= nil
             and string.find(parts[#parts] or "", "[%w_}]$") ~= nil
         if string.sub(source, previous_end, start):contains("\n") and not joins_word then
@@ -376,9 +379,11 @@ export function split_text(source: string): { SourceLint }
         const end_line, end_column = position_of(source, last.finish)
         const joined = interpolated(source, tokens, pieces)
         -- The message shows the string when it's short enough to read there
-        const message = if #joined <= 100 and not joined:contains("\n")
-            then `Write this text as one interpolated string: {joined}`
-            else "Write this text and its inline components as one interpolated string, like `Run {Code(\"seal\")} now`."
+        const message =
+            if #joined <= 100 and not joined:contains("\n") then
+                `Write this text as one interpolated string: {joined}`
+            else
+                "Write this text and its inline components as one interpolated string, like `Run {Code(\"seal\")} now`."
         table.insert(lints, {
             line = line,
             column = column,

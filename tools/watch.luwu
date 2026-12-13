@@ -48,7 +48,7 @@ const function watch(start: WatchStart)
 
         -- One save sends several events. Only the first changes what the build reads.
         const fingerprint = sources_fingerprint(start.folders)
-        fingerprint == built_from and continue
+        continue if fingerprint == built_from
         built_from = fingerprint
         if lints then
             lints:send()

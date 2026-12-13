@@ -49,10 +49,10 @@ return Page("Lints", {
             Code("All"), " (not a lint): the name for every lint, as in ", Code("--!nolint All"), " or ",
             Code("@[nolint(All)]"), ", to turn them all off on purpose.",
         }),
-        lint("BareNolint", {
+        (lint("BareNolint", {
             Code("--!nolint"), " or ", Code("@nolint"), " with no lint names, ",
             "which silences everything, probably by accident.",
-        }),
+        })),
     }),
 
     h2("Optimization hints"),
@@ -91,9 +91,9 @@ return Page("Lints", {
         lint("FloorDivision", {
             Code("math.floor(a / b)"), ", which is a division plus a call. ", Code("a // b"), " is one instruction.",
         }),
-        lint("FenvDeoptimization", {
+        (lint("FenvDeoptimization", {
             Code("getfenv"), " or ", Code("setfenv"), ", which turn off optimizations for the entire module.",
-        }),
+        })),
     }),
 
     h2("Loops"),
@@ -110,11 +110,11 @@ return Page("Lints", {
         lint("ForeverLoop", {
             "a ", Code("while"), " or ", Code("repeat"), " loop whose condition nothing inside the loop can change.",
         }),
-        lint("UselessLoop", {
+        (lint("UselessLoop", {
             "a loop that only ever iterates once, because every path through it ", Code("break"),
             "s (or errors) on the first iteration. Loops that leave by ", Code("return"), " aren't reported, ",
             "and neither is a ", Code("for"), " loop that leaves on its first iteration after using a loop variable.",
-        }),
+        })),
     }),
 
     h2("Values"),
@@ -147,9 +147,9 @@ return Page("Lints", {
         }),
         lint("SelfAssignment", { Code("x = x"), ", which does nothing." }),
         lint("DeadStore", "a computed value that's overwritten before anything reads it."),
-        lint("DeclareMismatch", {
+        (lint("DeclareMismatch", {
             Code("declare x: T"), " giving a global from the loaded definitions a different type.",
-        }),
+        })),
     }),
 
     h2("Expressive control flow"),
@@ -165,9 +165,9 @@ return Page("Lints", {
         lint("OrReturnComma", {
             Code("f(x or return a, b)"), ", where ", Code("b"), " is the next argument, not a second return value.",
         }),
-        lint("BindingSwallowsCondition", {
+        (lint("BindingSwallowsCondition", {
             Code("if local x = f() and x > 1"), ", where the ", Code("and"), " is part of the bound value.",
-        }),
+        })),
     }),
 
     h2("Names"),
@@ -180,9 +180,9 @@ return Page("Lints", {
             "a binding that hides a builtin global (", Code("type"), ", ", Code("typeof"), ", ", Code("table"),
             ", ...).",
         }),
-        lint("ReturnSelf", {
+        (lint("ReturnSelf", {
             "a trait method returning ", Code("self"), " typed as the trait, instead of ", Code("Self"), ".",
-        }),
+        })),
     }),
 
     h2("Idiomatic Luwu"),
@@ -216,9 +216,9 @@ return Page("Lints", {
         lint("InlineOrLeave", {
             Code("x or return"), " ending a line much longer than the lines around it.",
         }),
-        lint("MisleadingIndentation", {
+        (lint("MisleadingIndentation", {
             "a ", Code("do"), " expression's block reaching lines indented like the code after it.",
-        }),
+        })),
     }),
 }, "lints.html")
     :describe(

@@ -37,9 +37,11 @@ const function checker_view(source: string, spans: { string }, raw_output: strin
             const kind, rest = string.match(message, "^(%a+): (.*)$")
             const text = rest or message
             const where = SourceSpan.from_string(span)
-            give if kind == "Note" or text:startswith("Help")
-                then Squiggle.info(where, text)
-                else Squiggle.error(where, text)
+            give
+                if kind == "Note" or text:startswith("Help") then
+                    Squiggle.info(where, text)
+                else
+                    Squiggle.error(where, text)
     }
     return {
         CodeBlock(source, "luau")
@@ -191,7 +193,7 @@ return Page("Type Checking", {
     }),
     example("Misspelled locals", {
         Paragraph("A misspelled local:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 local player_name = "Ada"
@@ -201,11 +203,11 @@ return Page("Type Checking", {
             [====[main.luau(3,7): TypeError: Unknown global 'player_nmae'; consider assigning to it first]====],
             { "3.7-3.17" },
             [====[main.luau(3,7): TypeError: Typo 'player_nmae': Did you mean 'player_name'?]====]
-        ),
+        )),
     }),
     example("Misspelled globals", {
         Paragraph("Built-in globals count too. Luau suggests assigning to the misspelled name:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 pirnt("hello")
@@ -214,14 +216,14 @@ return Page("Type Checking", {
             [====[main.luau(2,1): TypeError: Unknown global 'pirnt'; consider assigning to it first]====],
             { "2.1-2.5" },
             [====[main.luau(2,1): TypeError: Typo 'pirnt': Did you mean 'print'?]====]
-        ),
+        )),
     }),
     example("Misspelled properties", {
         Paragraph({
             "Luau reports the property the table is missing. ",
             "Luwu also says which key was meant to be it:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Player = { name: string, level: number }
@@ -236,14 +238,14 @@ return Page("Type Checking", {
                 main.luau(4,21): TypeError: 'ada' is missing a property for 'Player':
                   • 'level: number'
             ]====]
-        ),
+        )),
     }),
     example("Misspelled optional properties", {
         Paragraph({
             "When the property you meant is optional, nothing is missing. Luau 0.742 reports nothing at all, ",
             "and the subtitle is silently lost. Luwu still catches it:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Options = { title: string, subtitle: string?, width: number? }
@@ -256,11 +258,11 @@ return Page("Type Checking", {
             [====[]====],
             { "6.36-6.43" },
             [====[main.luau(6,36): Typo: Did you mean 'subtitle' instead of 'subtilte'?]====]
-        ),
+        )),
     }),
     example("Misspelled property reads", {
         Paragraph("Luau says the key isn't in the table. Luwu says which property you meant, by its path:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Player = { name: string, level: number }
@@ -273,14 +275,14 @@ return Page("Type Checking", {
             [====[main.luau(5,21): TypeError: Key 'nmae' not found in table 'Player']====],
             { "5.21-5.31" },
             [====[main.luau(5,21): Typo: Did you mean 'player.name' instead of 'player.nmae'?]====]
-        ),
+        )),
     }),
     example("Misspelled property writes", {
         Paragraph({
             "Luau says the property can't be added to the table. ",
             "Luwu says which existing property you meant:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Settings = { volume: number, muted: boolean? }
@@ -293,11 +295,11 @@ return Page("Type Checking", {
             [====[main.luau(5,5): TypeError: Cannot add property 'mutd' to table 'Settings']====],
             { "5.5-5.17" },
             [====[main.luau(5,5): Typo: Did you mean 'settings.muted' instead of 'settings.mutd'?]====]
-        ),
+        )),
     }),
     example("Misspelled methods", {
         Paragraph("Methods on built-in types, like strings, count too:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 local text = "  Ada  "
@@ -307,14 +309,14 @@ return Page("Type Checking", {
             [====[main.luau(3,7): TypeError: Type 'string' does not have key 'uper']====],
             { "3.7-3.15" },
             [====[main.luau(3,7): Typo: Did you mean 'text:upper' instead of 'text:uper'?]====]
-        ),
+        )),
     }),
     example("Misspelled library functions", {
         Paragraph({
             "Luau shows the library's internal type, ", Code("typeof(table)"), ". ",
             "Luwu suggests the function you meant:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 local words = { "b", "a" }
@@ -324,11 +326,11 @@ return Page("Type Checking", {
             [====[main.luau(3,1): TypeError: Key 'srot' not found in table 'typeof(table)']====],
             { "3.1-3.10" },
             [====[main.luau(3,1): Typo: Did you mean 'table.sort' instead of 'table.srot'?]====]
-        ),
+        )),
     }),
     example("Misspelled type names", {
         Paragraph("Type names count too:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Player = { name: string }
@@ -339,11 +341,11 @@ return Page("Type Checking", {
             [====[main.luau(4,30): TypeError: Unknown type 'Plyer']====],
             { "4.30-4.34" },
             [====[main.luau(4,30): TypeError: Typo 'Plyer': Did you mean 'Player'?]====]
-        ),
+        )),
     }),
     example("String literal typos", {
         Paragraph("Luau lists the values it allows. Luwu spots the one you meant:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Team = "Red" | "Blue" | "Green"
@@ -356,7 +358,7 @@ return Page("Type Checking", {
             [====[main.luau(6,6): TypeError: Expected this to be '"Blue" | "Green" | "Red"', but got '"Bleu"']====],
             { "6.6-6.11" },
             [====[main.luau(6,6): Typo: Did you mean '"Blue"' instead of '"Bleu"'?]====]
-        ),
+        )),
     }),
     example("Misspelled properties in tagged unions", {
         Paragraph({
@@ -364,7 +366,7 @@ return Page("Type Checking", {
             " tag to pick the member you meant, ",
             "then finds the misspelled property:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Event =
@@ -380,14 +382,14 @@ return Page("Type Checking", {
             [====[main.luau(9,8): TypeError: Expected this to be '{ kind: "join", player: string } | { kind: "leave", player: string, reason: string }', but got 'leaving']====],
             { "9.8-9.14" },
             [====[main.luau(9,8): Typo: Did you mean 'leaving.reason' instead of 'leaving.reson'?]====]
-        ),
+        )),
     }),
     example("Misspelled tags", {
         Paragraph({
             "A misspelled tag no longer matches any variant, and Luau reports a mismatch against the whole union. ",
             "Luwu spots the typo in the tag itself:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Event =
@@ -407,7 +409,7 @@ return Page("Type Checking", {
             ]====],
             { "8.17-8.23" },
             [====[main.luau(8,17): Typo: Did you mean '"leave"' instead of '"laeve"'?]====]
-        ),
+        )),
     }),
 
     h3("Unknown names"),
@@ -419,7 +421,7 @@ return Page("Type Checking", {
     }),
     example("Undefined variables", {
         Paragraph("A name used outside the function that defines it:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 local function load_save()
@@ -434,11 +436,11 @@ return Page("Type Checking", {
             [====[main.luau(8,7): TypeError: Unknown global 'save_data'; consider assigning to it first]====],
             { "8.7-8.15" },
             [====[main.luau(8,7): TypeError: Unknown variable 'save_data', define it with 'local save_data = value']====]
-        ),
+        )),
     }),
     example("Use before definition", {
         Paragraph("A local used above its own definition:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 print(greeting)
@@ -448,11 +450,11 @@ return Page("Type Checking", {
             [====[main.luau(2,7): TypeError: Unknown global 'greeting'; consider assigning to it first]====],
             { "2.7-2.14" },
             [====[main.luau(2,7): TypeError: Can't use 'greeting' defined on line 3 before it exists]====]
-        ),
+        )),
     }),
     example("Inner scopes", {
         Paragraph("A local defined inside an if, then used after it:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 local function open_chest(locked: boolean): number
@@ -469,13 +471,13 @@ return Page("Type Checking", {
                 main.luau(6,12): TypeError: 'reward' is not accessible here because it was defined in an inner scope on line 4
                 main.luau(4,15): Note: Consider moving this binding above this 'if' statement to use it on line 6
             ]====]
-        ),
+        )),
     }),
     example("Missing library functions", {
         Paragraph({
             "Luau shows the library's internal type, ", Code("typeof(string)"), ". Luwu names the library:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 local name = "ada lovelace"
@@ -485,11 +487,11 @@ return Page("Type Checking", {
             [====[main.luau(3,7): TypeError: Key 'title' not found in table 'typeof(string)']====],
             { "3.7-3.18" },
             [====[main.luau(3,7): TypeError: The 'string' library has no member 'title']====]
-        ),
+        )),
     }),
     example("Unknown qualified types", {
         Paragraph({ "Luwu says which half of ", Code("math_utils.Point"), " is wrong:" }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 local math_utils = {}
@@ -499,7 +501,7 @@ return Page("Type Checking", {
             [====[main.luau(3,14): TypeError: Unknown type 'math_utils.Point']====],
             { "3.14-3.29" },
             [====[main.luau(3,14): TypeError: Unknown type 'math_utils.Point': 'math_utils' isn't a required module]====]
-        ),
+        )),
     }),
 
     h3("Tables"),
@@ -512,7 +514,7 @@ return Page("Type Checking", {
             "Luau names the two types without saying why they don't match. ",
             "Luwu lists every property that doesn't fit by its path:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Stack = { id: string, count: number }
@@ -551,11 +553,11 @@ return Page("Type Checking", {
                 Help (paths above):
                   • '[i]' is any element of an array
             ]====]
-        ),
+        )),
     }),
     example("Nested maps and arrays", {
         Paragraph("Luau describes the path through each indexer step by step. Luwu writes it the way you'd index it:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Stack = { id: string, count: number }
@@ -585,7 +587,7 @@ return Page("Type Checking", {
                 main.luau(2,28): Note: Expected 'count: number' because of this
                 main.luau(5,66): Note: 'count' is 'string' here, but should be 'number'
             ]====]
-        ),
+        )),
     }),
     example("Missing properties", {
         Paragraph({
@@ -593,7 +595,7 @@ return Page("Type Checking", {
             "Luau describes the table by its expanded type. ",
             "Luwu names it by the path from the variable, ", Code("dark.colors.text"), ":",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Color = { r: number, g: number, b: number }
@@ -614,7 +616,7 @@ return Page("Type Checking", {
                 main.luau(9,16): TypeError: 'dark.colors.text' is missing a property for 'Color':
                   • 'b: number'
             ]====]
-        ),
+        )),
     }),
     example("Missing properties through other variables", {
         Paragraph({
@@ -623,7 +625,7 @@ return Page("Type Checking", {
             "Luwu follows the value back and names the missing property by its path, ",
             Code("colors.background.b"), ":",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Color = { r: number, g: number, b: number }
@@ -652,11 +654,11 @@ return Page("Type Checking", {
                 main.luau(2,38): Note: Expected 'b: number' because of this
                 main.luau(7,15): Note: 'colors.background' is missing 'b: number'
             ]====]
-        ),
+        )),
     }),
     example("Records where a map is expected", {
         Paragraph("Luau names the two types. Luwu says what kind of mismatch it is:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Scores = { [string]: number }
@@ -684,7 +686,7 @@ return Page("Type Checking", {
 
                 'round' is a record where map 'Scores' is expected.
             ]====]
-        ),
+        )),
     }),
     example("Unrelated tables", {
         Paragraph({
@@ -693,7 +695,7 @@ return Page("Type Checking", {
             "types are unrelated instead of listing every difference: ",
             "you most likely passed the wrong value.",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Vector2 = { x: number, y: number }
@@ -715,14 +717,14 @@ return Page("Type Checking", {
 
                 'Settings' is unrelated to 'Vector2'.
             ]====]
-        ),
+        )),
     }),
     example("Recursive types", {
         Paragraph({
             "A JSON value passed where a config is expected. Luau tries to explain every way the recursive ",
             Code("Json"), " type fails to match, down to the string metatable. Luwu says the two types are unrelated:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Json = string | number | boolean | { Json } | { [string]: Json }
@@ -777,14 +779,14 @@ return Page("Type Checking", {
 
                 'Json' is unrelated to 'ServerConfig'.
             ]====]
-        ),
+        )),
     }),
     example("Arrays that could be written to", {
         Paragraph({
             "Luau says the element type should be exactly nil. ",
             "Luwu explains why the array is rejected, and how to fix it:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Stack = { id: string, count: number }
@@ -817,7 +819,7 @@ return Page("Type Checking", {
                 main.luau(4,33): TypeError: Help (read/write mismatch):
                   • Consider marking this as 'read' if the function 'compact' only reads from the array
             ]====]
-        ),
+        )),
     }),
 
     h3("Unions and tagged unions"),
@@ -831,7 +833,7 @@ return Page("Type Checking", {
             "a table is. Luau prints the whole union and the given table. ",
             "Luwu reads the tag, compares the table with the matching variant and points at the wrong property:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Shape =
@@ -862,14 +864,14 @@ return Page("Type Checking", {
                   • given.height: expected 'number', got 'string'
                 main.luau(4,38): Note: Expected 'height: number' because of this
             ]====]
-        ),
+        )),
     }),
     example("Empty tables for tagged unions", {
         Paragraph({
             "Starting from an empty table, Luau prints the whole union. ",
             "Luwu lists the tag every variant needs, then what each variant needs on top of it:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Message =
@@ -892,14 +894,14 @@ return Page("Type Checking", {
                   • 'kind = "image"' also needs 'url: string', 'width: number' and 'height: number'
                   • 'kind = "poll"' also needs 'question: string' and 'options: {string}'
             ]====]
-        ),
+        )),
     }),
     example("Missing properties in a variant", {
         Paragraph({
             "Luau finds the variant too, and prints both table types in full. ",
             "Luwu names the exact item in the list, and the property it needs:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Action =
@@ -920,14 +922,14 @@ return Page("Type Checking", {
                 main.luau(9,5): TypeError: 'queue[2]' is missing a property for 'Action':
                   • 'damage: number'
             ]====]
-        ),
+        )),
     }),
     example("Unions", {
         Paragraph({
             "Luau lists the members that don't fit. ",
             "Luwu shows the member closest to fitting, and what it's missing:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Stack = { id: string, count: number }
@@ -963,7 +965,7 @@ return Page("Type Checking", {
                 Help (paths above):
                   • '#2' is the 2nd member of a union, counting in the order printed
             ]====]
-        ),
+        )),
     }),
 
     h3("Functions"),
@@ -973,7 +975,7 @@ return Page("Type Checking", {
     }),
     example("Swapped return values", {
         Paragraph("Luau reports three separate problems with the 1st and 2nd values. Luwu sees that they're swapped:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Validate = (input: string) -> (boolean, string?)
@@ -1003,11 +1005,11 @@ return Page("Type Checking", {
                 Help (return order):
                   • The 1st and 2nd return values look like they're in the wrong order
             ]====]
-        ),
+        )),
     }),
     example("Callbacks that accept too little", {
         Paragraph("Luau reports that a type isn't a supertype of nil. Luwu explains who passes the nil:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Stack = { id: string, count: number }
@@ -1040,10 +1042,10 @@ return Page("Type Checking", {
                   • Code calling this function as the expected type is allowed to pass 'nil' for 'slot'
                   • This parameter must accept 'Stack?' to match the caller's expected signature
             ]====]
-        ),
+        )),
     }),
     example("An array instead of a single value", {
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Stack = { id: string, count: number }
@@ -1075,11 +1077,11 @@ return Page("Type Checking", {
                 This function should return:
                   • a single 'Stack?', not an array of them
             ]====]
-        ),
+        )),
     }),
     example("Extra parameters", {
         Paragraph("Luau compares the parameter lists as a whole. Luwu names the extra parameter:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Button = { label: string, on_click: (x: number, y: number) -> () }
@@ -1099,11 +1101,11 @@ return Page("Type Checking", {
             ]====],
             { "6.16-6.72" },
             [====[main.luau(6,16): TypeError: 'play.on_click' should only have 2 parameters, but was passed a function with an extra parameter 'double_click: boolean'.]====]
-        ),
+        )),
     }),
     example("Swapped parameters", {
         Paragraph("Luau reports both parameters separately. Luwu notices they're in the wrong order:"),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Damage = (target: string, amount: number) -> ()
@@ -1130,14 +1132,14 @@ return Page("Type Checking", {
                 Help (parameter order):
                   • The parameters 'amount' and 'target' look like they're in the wrong order
             ]====]
-        ),
+        )),
     }),
     example("Functions inside tables", {
         Paragraph({
             "Luau describes its path through the plugin's hooks, and adds a second reason about type packs. ",
             "Luwu names the function and the parameter that doesn't fit:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Plugin = {
@@ -1180,7 +1182,7 @@ return Page("Type Checking", {
                   • legacy.hooks.init = Init
                     In 'legacy.hooks.init', config[string]: expected 'string', got 'number'
             ]====]
-        ),
+        )),
     }),
     example("Overloads", {
         Paragraph({
@@ -1188,7 +1190,7 @@ return Page("Type Checking", {
             "Luwu names the function, shows the arguments you passed, ",
             "and lists each overload with its parameter names:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type Bus = {
@@ -1211,7 +1213,7 @@ return Page("Type Checking", {
                   • #1 '(event: "chat", handler: (message: string) -> ()) -> ()'
                   • #2 '(event: "join", handler: (player: string, team: number) -> ()) -> ()'
             ]====]
-        ),
+        )),
     }),
 
     h3("Metatable classes"),
@@ -1225,7 +1227,7 @@ return Page("Type Checking", {
             " markers where the type refers back to itself. Luwu prints the types by name, and lists the two problems ",
             "with the overriding method:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type EnemyImpl = {
@@ -1273,7 +1275,7 @@ return Page("Type Checking", {
                 main.luau(12,78): Note: Expected 'enraged: boolean' because of this
                 main.luau(7,47): Note: 'self' is missing 'enraged: boolean'
             ]====]
-        ),
+        )),
     }),
     example("Generic metatable classes", {
         Paragraph({
@@ -1281,7 +1283,7 @@ return Page("Type Checking", {
             "to a number. ",
             "Luau 0.742 accepts the code without an error. Luwu finds the generic parameter no type can satisfy:",
         }),
-        checked(
+        (checked(
             [====[
                 --!strict
                 type PromiseImpl = {
@@ -1327,7 +1329,7 @@ return Page("Type Checking", {
                   - What 'T' is given has to fit everywhere 'T' is used
                   - To fix this, pass a value that fits 'string & number', or make the code that uses 'T' accept 'string | number'
             ]====]
-        ),
+        )),
     }),
 
     h2("Things to know"),

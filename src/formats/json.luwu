@@ -114,10 +114,13 @@ end
 const function build(data: JsonNode | { JsonNode }, recognize_shapes: boolean): ({ Markup }, { string })
     const warnings: { string } = {}
     const single = data :: JsonNode
-    const list: { JsonNode } = if single.tag == "#fragment"
-        then single.children or {}
-        elseif single.tag or single.text or single.comment or single.element then { single }
-        else data :: { JsonNode }
+    const list: { JsonNode } =
+        if single.tag == "#fragment" then
+            single.children or {}
+        elseif single.tag or single.text or single.comment or single.element then
+            { single }
+        else
+            data :: { JsonNode }
     const nodes = {
         for _, item in list
         when const node = build_node(item, warnings, true)

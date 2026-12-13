@@ -61,7 +61,7 @@ export trait Layout needs Container
         ```
     ]=]
     public function row(self): Self
-        return self:arrange("chimera-row")
+        return (self:arrange("chimera-row"))
     end
 
     --[=[
@@ -74,7 +74,7 @@ export trait Layout needs Container
         ```
     ]=]
     public function column(self): Self
-        return self:arrange("chimera-column")
+        return (self:arrange("chimera-column"))
     end
 
     --[=[

@@ -205,7 +205,7 @@ const tests: { [string]: () -> () } = {
     end,
 
     ["markdown reads programmer docs"] = function()
-        const html = html_of(read(table.concat({
+        const html = html_of((read(table.concat({
             "Call `fs.readfile` from my_module, *not* from snake_case_names.",
             "",
             "See [Install](install.md#setup), <https://example.com> and ![logo](logo.png \"Logo\").",
@@ -213,7 +213,7 @@ const tests: { [string]: () -> () } = {
             "Press <kbd>Ctrl</kbd>+<kbd>K</kbd> &mdash; done  ",
             "next line\\",
             "last",
-        }, "\n")))
+        }, "\n"))))
         contains(html, "from my_module, <em>not</em> from snake_case_names.")
         contains(html, `<code data-language="luwu" data-highlighted="yes" class="chimera-code">fs.readfile</code>`)
         contains(html, `<a href="install.html#setup">Install</a>`)

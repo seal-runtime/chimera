@@ -37,9 +37,11 @@ export function terminal(output: string): Preformatted
             table.insert(parts, if color then Span(text):style({ color = color }) else text)
         end
         const r, g, b = string.match(code or "", "^38;2;(%d+);(%d+);(%d+)$")
-        color = if r and g and b
-            then Color(tonumber(r) or 0, tonumber(g) or 0, tonumber(b) or 0)
-            else ANSI_COLORS[code or ""]
+        color =
+            if r and g and b then
+                Color(tonumber(r) or 0, tonumber(g) or 0, tonumber(b) or 0)
+            else
+                ANSI_COLORS[code or ""]
     end
     return Preformatted(parts)
 end

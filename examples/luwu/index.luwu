@@ -457,7 +457,7 @@ return Page("Luwu", {
 
     h2("Experimental Features"),
     Paragraph("Push and pop operators, and match expressions. They work today, but their design may still change."),
-    see_more(experimental),
+    (see_more(experimental)),
 
 }, "luwu/index.html")
     :describe(

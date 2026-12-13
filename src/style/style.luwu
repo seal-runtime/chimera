@@ -287,9 +287,11 @@ export class Rule(selector: string, style: Style | StyleInput = {}, rules: { Rul
         const pad = indent or ""
         if self.rules then
             const inner = { for _, rule in self.rules give rule:to_css(pretty, pad .. "  ") }
-            return if pretty
-                then `{pad}{self.selector} \{\n{table.concat(inner, "\n")}\n{pad}}`
-                else `{self.selector}\{{table.concat(inner)}}`
+            return
+                if pretty then
+                    `{pad}{self.selector} \{\n{table.concat(inner, "\n")}\n{pad}}`
+                else
+                    `{self.selector}\{{table.concat(inner)}}`
         end
         const style = self.style
         if style:is_empty() and self.selector:startswith("@") then

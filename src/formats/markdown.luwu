@@ -160,7 +160,8 @@ const function is_rule(line: string): boolean
         return false
     end
     const compact = string.gsub(line, "%s", "")
-    return string.find(compact, "^%-%-%-+$") ~= nil
+    return
+        string.find(compact, "^%-%-%-+$") ~= nil
         or string.find(compact, "^%*%*%*+$") ~= nil
         or string.find(compact, "^___+$") ~= nil
 end
@@ -1007,7 +1008,9 @@ export class MarkdownReader
                 const run = string.match(text, `^%{char}+`, at) or char
                 const before = string.sub(text, at - 1, at - 1)
                 const after_run = string.sub(text, at + #run, at + #run)
-                const opens = after_run ~= "" and not string.find(after_run, "%s")
+                const opens =
+                    after_run ~= ""
+                    and not string.find(after_run, "%s")
                     and not (char == "_" and string.find(before, "[%w]"))
                 if opens then
                     const size = math.min(#run, 3)

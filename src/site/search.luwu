@@ -508,8 +508,6 @@ const SEARCH_JS = [=====[(function () {
   };
 })();]=====]
 
-const matchers: { [string]: class<Matcher>? } = {}
-
 --[=[
     One way a [Search] matches a query against an entry. Each matcher scores a query term from 0 to 1, and the
     search multiplies that by the matcher's `weight`. The best-scoring matcher wins for each term.

@@ -310,7 +310,7 @@ const tests: { [string]: () -> () } = {
             const view = json.decode(shown) :: { [string]: unknown }
             equal(view.hidden, false)
             equal(view.group, "str")
-            truthy(string.find(tostring(view.first), "/str%.html#str%-splitlines$"), tostring(view.first))
+            truthy((string.find(tostring(view.first), "/str%.html#str%-splitlines$")), tostring(view.first))
             equal(view.selected, "str.splitlines")
         end)
         fs.removetree(out_dir)

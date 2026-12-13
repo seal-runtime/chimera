@@ -336,7 +336,8 @@ return Page("Classes and Traits", {
                 return Money(units, cents % 100, self.currency)
             end
             public function __eq(self, other: Money): boolean
-                return self.units == other.units
+                return
+                    self.units == other.units
                     and self.cents == other.cents
                     and self.currency == other.currency
             end

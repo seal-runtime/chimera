@@ -1031,14 +1031,14 @@ export class Document implements Element, HtmlElement
 
             const rules = {
                 for _, theme in self:all_themes()
-                give Rule(`:root[data-theme="{theme.name}"]`, theme_tokens(theme))
+                give Rule(`:root[data-theme="{theme.name}"]`, (theme_tokens(theme)))
             }
 
             if unpicked then
-                table.insert(rules, Rule(UNPICKED, theme_tokens(unpicked)))
+                table.insert(rules, Rule(UNPICKED, (theme_tokens(unpicked))))
                 if light and dark then
                     table.insert(rules, Rule("@media (prefers-color-scheme: dark)", {}, {
-                        Rule(UNPICKED, theme_tokens(dark)),
+                        Rule(UNPICKED, (theme_tokens(dark))),
                     }))
                 end
                 for _, rule in unpicked:base_styles() do
@@ -1085,7 +1085,10 @@ export class Document implements Element, HtmlElement
         type(value) == "string" or return self
 
         if name == "data-themes" then
-            for theme_name in string.gmatch(value, "%S+") when const theme = Theme.find(theme_name) do
+            for
+                theme_name in string.gmatch(value, "%S+")
+                when const theme = Theme.find(theme_name)
+            do
                 self:offer_theme(theme)
             end
         elseif const theme = Theme.find(value) then
