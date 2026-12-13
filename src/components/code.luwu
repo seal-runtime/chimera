@@ -2,6 +2,7 @@
 --!optimize 2
 --!lint ConstLocal
 
+const str = require("@std/str")
 const markup = require("@core/markup")
 const .{ Element, Component, Container, Text, Fragment, Tag, HtmlElement } = require("@core/markup")
 const .{ Script } = require("@elements/head")
@@ -143,6 +144,7 @@ const KEYWORDS: { [string]: boolean } = {
     ["const"] = true,
     ["class"] = true,
     ["trait"] = true,
+    ["symbol"] = true,
     ["public"] = true,
     ["private"] = true,
     ["expect"] = true,
@@ -165,6 +167,54 @@ const CONTEXTUAL_KEYWORDS: { [string]: boolean } = {
     ["declare"] = true,
     ["extern"] = true,
     ["extends"] = true,
+    ["inherit"] = true,
+    ["own"] = true,
+    ["classes"] = true,
+    ["objects"] = true,
+    ["traits"] = true,
+    ["static"] = true,
+    ["shared"] = true,
+    ["scoped"] = true,
+    ["to"] = true,
+    ["implement"] = true,
+}
+
+--- The words that can come before a class or trait member's name, in Luwu's modifier order: `expect class to implement
+--- public scoped shared final const`.
+const MEMBER_MODIFIERS: { [string]: boolean } = {
+    ["export"] = true,
+    ["expect"] = true,
+    ["class"] = true,
+    ["trait"] = true,
+    ["to"] = true,
+    ["implement"] = true,
+    ["public"] = true,
+    ["private"] = true,
+    ["scoped"] = true,
+    ["shared"] = true,
+    ["static"] = true,
+    ["own"] = true,
+    ["final"] = true,
+    ["const"] = true,
+}
+
+--- Whether `before`, the text on a line before a word, holds only member modifiers and `inherit(...)` patterns
+const function only_modifiers(before: string): boolean
+    const words = string.gsub(before, "inherit[ \t]*%([%a_& \t\128-\255]*%)", " ")
+    for word in string.gmatch(words, "[^%s]+") do
+        if not MEMBER_MODIFIERS[word] then
+            return false
+        end
+    end
+    return true
+end
+
+--- The words of an `inherit(...)` placement pattern
+const INHERIT_WORDS: { [string]: boolean } = {
+    ["own"] = true,
+    ["classes"] = true,
+    ["objects"] = true,
+    ["traits"] = true,
 }
 
 --- Keywords that continue or end an expression, so a `try` before them is a name.
@@ -190,12 +240,35 @@ const TYPE_KEYWORDS: { [string]: boolean } = {
     ["write"] = true,
 }
 
+--- The types a type test names after `is`, like `x is string` or `b is not bundle`, which are part of the keyword there.
+const TYPE_TEST_TAGS: { [string]: boolean } = {
+    ["string"] = true,
+    ["number"] = true,
+    ["integer"] = true,
+    ["boolean"] = true,
+    ["buffer"] = true,
+    ["vector"] = true,
+    ["table"] = true,
+    ["function"] = true,
+    ["thread"] = true,
+    ["userdata"] = true,
+    ["object"] = true,
+    ["class"] = true,
+    ["trait"] = true,
+    ["bundle"] = true,
+    ["vec"] = true,
+    ["vecdeque"] = true,
+    ["orderedmap"] = true,
+}
+
 const LITERALS: { [string]: boolean } = {
     ["true"] = true,
     ["false"] = true,
     ["nil"] = true,
     ["none"] = true,
     ["self"] = true,
+    -- The class or trait a class or trait body is in, as a value and as a type.
+    ["Self"] = true,
 }
 
 --- Standard libraries, colored as built-ins where they're indexed (`string.format`, `table.insert`).
@@ -317,36 +390,100 @@ const function is_contextual_keyword(source: string, index: number, finish: numb
         end
         const _, gap_end = string.find(source, "^%s+", finish + 1)
         gap_end or return false
-        const next_word = string.match(source, "^[%a_][%w_]*", gap_end + 1)
+        const next_word = string.match(source, "^[%a_\128-\255][%w_\128-\255]*", gap_end + 1)
         if next_word then
             return not CONTINUING_KEYWORDS[next_word]
         end
         return string.find(source, "^[%d#`]", gap_end + 1) ~= nil
     end
-    string.find(source, "^%s+[%a_]", finish + 1) or return false
+    -- `inherit(own & classes)` before a member on its line, and the words inside it; `inherit(x)` anywhere else is a call
+    if word == "inherit" then
+        return string.find(source, "^[ \t]*%([%a_&%s\128-\255]*%)[ \t]*[%a_@\128-\255]", finish + 1) ~= nil
+    end
+    -- `own` alone is a modifier too, like `own registry = {}`
+    if INHERIT_WORDS[word] then
+        const pattern_start = string.match(string.sub(source, 1, index - 1), "()inherit[ \t]*%([%a_& \t\128-\255]*$")
+        if pattern_start then
+            return is_contextual_keyword(source, pattern_start, pattern_start + 6, "inherit")
+        end
+        MEMBER_MODIFIERS[word] or return false
+    end
+    const name_follows = string.find(source, "^%s+[%a_\128-\255]", finish + 1) ~= nil
+    -- inline code like `expect class to implement` ends at the phrase
+    const phrase_ends_code = word == "implement" and finish == #source
+    return false if not name_follows and not phrase_ends_code
+
     local line_start = index
     while line_start > 1 and string.sub(source, line_start - 1, line_start - 1) ~= "\n" do
         line_start -= 1
     end
     const before = string.sub(source, line_start, index - 1)
     if word == "extends" then
-        return string.find(before, "class%s+[%w_]+%s+$") ~= nil
+        return string.find(before, "class%s+[%w_\128-\255]+%s+$") ~= nil
     end
-    return string.find(before, "^%s*$") ~= nil
+    -- `expect class to implement`: `to` right after `class` or `trait`, and `implement` right after `to`
+    if word == "to" then
+        const after_target =
+            string.find(before, "%f[%w_\128-\255]class%s+$") ~= nil
+            or string.find(before, "%f[%w_\128-\255]trait%s+$") ~= nil
+        const implement_follows = string.find(source, "^%s+implement%f[^%w_\128-\255]", finish + 1) ~= nil
+        return after_target and implement_follows and only_modifiers(before)
+    end
+    if word == "implement" then
+        return string.find(before, "%f[%w_\128-\255]to%s+$") ~= nil and only_modifiers(before)
+    end
+    if MEMBER_MODIFIERS[word] then
+        return only_modifiers(before)
+    end
+    return
+        string.find(before, "^%s*$") ~= nil
         or string.find(before, "^%s*export%s+$") ~= nil
         or (word == "extern" and string.find(before, "^%s*declare%s+$") ~= nil)
+end
+
+--- Hex, binary and octal digits after their `0x`, `0b` or `0o` prefix.
+const RADIX_PATTERNS = { "^0[xX][%x_]+", "^0[bB][01_]+", "^0[oO][0-7_]+" }
+
+--- The integer suffixes from Luwu's rfcs/integers.md, and upstream Luau's `i`.
+const INTEGER_SUFFIXES = { "int", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "i" }
+
+--- Where the digits of the number literal starting at `index` end, before any integer suffix.
+const function digits_end(source: string, index: number): number
+    for _, pattern in RADIX_PATTERNS do
+        const _, finish = string.find(source, pattern, index)
+        if finish then
+            return finish
+        end
+    end
+    const _, decimal_end = string.find(source, "^[%d_]*%.?[%d_]*[eE]?[%+%-]?[%d_]*", index)
+    return decimal_end or index
+end
+
+--- Where the number literal starting at `index` ends, with its integer suffix (`7_int`, `0xff_u8`, `3i16`).
+const function number_end(source: string, index: number): number
+    const last_digit = digits_end(source, index)
+    for _, suffix in INTEGER_SUFFIXES do
+        const _, suffix_end = string.find(source, `^_*{suffix}%f[^%w_\128-\255]`, last_digit + 1)
+        if suffix_end then
+            return suffix_end
+        end
+    end
+    return last_digit
 end
 
 --[=[
     The token starting at `index`: where it ends, its highlight.js class (empty for plain text, `"template"` for a
     backtick string), and whether it's the `function` keyword. After `function`, the next name is a function's name.
-    `in_type` marks a type annotation, where names are types.
+    `in_type` marks a type annotation, where names are types. `in_pattern` marks the class of a type test's pattern,
+    after `is`, `is not` or `implements`: `Cat(name, age)` there is a class and not a call, and `is string` is a
+    keyword.
 ]=]
 const function token_at(
     source: string,
     index: number,
     after_function: boolean,
-    in_type: boolean
+    in_type: boolean,
+    in_pattern: boolean
 ): (number, string, boolean)
     const char = string.sub(source, index, index)
     if string.sub(source, index, index + 1) == "--" then
@@ -361,37 +498,37 @@ const function token_at(
             return close, "string", false
         end
         return index, "", false
-    elseif char == "@" and string.find(source, "^@[%a_]", index) then
+    elseif char == "@" and string.find(source, "^@[%a_\128-\255]", index) then
         -- An attribute like `@native` or `@checked`.
-        const _, attribute_end = string.find(source, "^@[%a_][%w_]*", index)
+        const _, attribute_end = string.find(source, "^@[%a_\128-\255][%w_\128-\255]*", index)
         return attribute_end or index, "meta", false
-    elseif char == "." and index > 1 and string.find(source, "^[%w_%)%]]%.%d", index - 1) then
+    elseif char == "." and index > 1 and string.find(source, "^[%w_%)%]\128-\255]%.%d", index - 1) then
         -- A bundle position's dot, like `b.1`'s: plain like the dot of `b.x`.
         return index, "", false
-    elseif string.find(char, "%d") and index > 2 and string.find(source, "^[%w_%)%]]%.%d", index - 2) then
+    elseif string.find(char, "%d") and index > 2 and string.find(source, "^[%w_%)%]\128-\255]%.%d", index - 2) then
         -- A bundle position, plain like a field's name. `b.1.2` is two positions, never the number 1.2.
         const _, position_end = string.find(source, "^%d+", index)
         return position_end or index, "", false
     elseif string.find(char, "%d") or (char == "." and string.find(source, "^%.%d", index)) then
-        const _, finish = string.find(source, "^0[xX][%x_]+", index)
-        if finish then
-            return finish, "number", false
-        end
-        const _, decimal_end = string.find(source, "^[%d_]*%.?[%d_]*[eE]?[%+%-]?[%d_]*", index)
-        return decimal_end or index, "number", false
-    elseif not string.find(char, "[%a_]") then
+        return number_end(source, index), "number", false
+    elseif not string.find(char, "[%a_\128-\255]") then
         return index, "", false
     end
-    const word = string.match(source, "^[%a_][%w_]*", index) or char
+    -- `\128-\255` matches every byte of a non-ASCII character: Luwu allows Unicode names
+    const word = string.match(source, "^[%a_\128-\255][%w_\128-\255]*", index) or char
     const finish = index + #word - 1
     const previous = string.sub(source, index - 1, index - 1)
     const member = previous == "." or (previous == ":" and string.sub(source, index - 2, index - 2) ~= ":")
-    if KEYWORDS[word] and not member and (in_type or not TYPE_KEYWORDS[word]) then
+    if in_pattern and TYPE_TEST_TAGS[word] and not member then
+        return finish, "keyword", false
+    elseif KEYWORDS[word] and not member and (in_type or not TYPE_KEYWORDS[word]) then
         return finish, "keyword", word == "function"
     elseif CONTEXTUAL_KEYWORDS[word] and not member and is_contextual_keyword(source, index, finish, word) then
         return finish, "keyword", false
     elseif LITERALS[word] and not member then
         return finish, "literal", false
+    elseif in_pattern then
+        return finish, "title class_", false
     elseif after_function then
         return finish, "title function_", member
     elseif in_type and string.find(source, "^%s*:[^:]", finish + 1) then
@@ -425,15 +562,20 @@ const function highlight_luwu(source: string): string
     const bundle_brackets: { boolean } = {}
     -- Braces of table types: names inside are types unless they're field names.
     local type_braces = 0
+    -- After `is`, `is not` or `implements`, after a `.` in the dotted path of the class there, or after the `|` before
+    -- a pattern's next alternative.
+    local in_pattern = false
+    local pattern_class = false
     local previous = ""
     while index <= #source do
-        const finish, kind, names_function = token_at(source, index, after_function, in_type or alias_body)
+        const finish, kind, names_function = token_at(source, index, after_function, in_type or alias_body, in_pattern)
         const text = string.sub(source, index, finish)
         const opens = text == "(" or text == "{" or text == "["
         const closes = text == ")" or text == "}" or text == "]"
         if kind ~= "" or opens or closes then
             -- The `.` of a pattern's `.{` or `.[` or a bundle's `.(` belongs to the bracket.
-            const dot = opens
+            const dot =
+                opens
                 and index - 1 >= plain_start
                 and string.sub(source, index - 1, index - 1) == "."
                 and string.sub(source, index - 2, index - 2) ~= "."
@@ -467,7 +609,18 @@ const function highlight_luwu(source: string): string
             alias_body = alias_body and string.find(source, "^%s*[|&]", finish + 1) ~= nil
         elseif not string.find(text, "^%s+$") then
             after_function = names_function
-            const was_type = kind == "type" or (kind == "title class_" and (in_type or alias_body))
+            const continues_path = text == "." and pattern_class
+            pattern_class = in_pattern and kind == "title class_"
+            in_pattern =
+                (kind == "keyword" and (text == "is" or text == "implements"))
+                or (in_pattern and text == "not")
+                or continues_path
+                -- Outside a type a single `|` only joins a pattern's alternatives: `x is nil | string`.
+                or (text == "|" and not in_type and not after_type and not alias_body)
+            -- A class name right before `<` is a generic type like `Vec<u8>`, even outside an annotation: inline code
+            -- often names a type on its own. A comparison has a space before its `<`.
+            const opens_generic = kind == "title class_" and string.sub(source, finish + 1, finish + 1) == "<"
+            const was_type = kind == "type" or (kind == "title class_" and (in_type or alias_body)) or opens_generic
             const closes_type_brace = text == "}" and type_braces > 0
             if text == "type" and kind == "keyword" then
                 alias_line = true
@@ -476,7 +629,7 @@ const function highlight_luwu(source: string): string
             end
             if text == ":" then
                 -- `self:method(` is a call, not an annotation.
-                in_type = previous == ":" or not string.find(source, "^[%a_][%w_]*%s*[%(\"'`{]", finish + 1)
+                in_type = previous == ":" or not string.find(source, "^[%a_\128-\255][%w_\128-\255]*%s*[%(\"'`{]", finish + 1)
             elseif text == ">" and previous == "-" then
                 in_type = true
             elseif text == "." and in_type and string.sub(source, finish + 1, finish + 1) == "(" then
@@ -1017,9 +1170,10 @@ export trait SourceCode needs Component
     function render_source(self, out: Writer)
         const squiggles = self:squiggles()
         out:write(
-            if #squiggles > 0 or #self.hovers > 0
-            then mark_code(self:highlighted(), markings_of(self.source, squiggles, self.hovers), squiggles)
-            else self:highlighted()
+            if #squiggles > 0 or #self.hovers > 0 then
+                mark_code(self:highlighted(), markings_of(self.source, squiggles, self.hovers), squiggles)
+            else
+                self:highlighted()
         )
         const pretty = out.pretty
         out.pretty = false
@@ -1173,9 +1327,11 @@ export class Code implements SourceCode, HtmlElement
             return self:to_html()
         end
         const fence = fence_for(self.source, 1)
-        const padded = if self.source:startswith("`") or self.source:endswith("`")
-            then ` {self.source} `
-            else self.source
+        const padded =
+            if self.source:startswith("`") or self.source:endswith("`") then
+                ` {self.source} `
+            else
+                self.source
         return fence .. padded .. fence
     end
 
@@ -1343,11 +1499,11 @@ export class CodeBlock implements SourceCode
         return SourceCode.adopt(self, node)
     end
 
-    --- The length of the longest line, in characters. The theme shrinks the font a little to fit it.
+    --- How many monospace columns the longest line takes. The theme shrinks the font a little to fit it.
     function columns(self): number
         local longest = 0
         for line in string.gmatch(self.source, "[^\n]+") do
-            longest = math.max(longest, utf8.len(line) or #line)
+            longest = math.max(longest, str.width(line))
         end
         return longest
     end

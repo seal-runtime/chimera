@@ -42,6 +42,44 @@ end]====]):to_html()
         contains(html, `<span class="hljs-literal">none</span>`)
     end,
 
+    ["a unicode name is one name"] = function()
+        const html = CodeBlock("local x = andú + Ñandú(doña)"):to_html()
+        contains(html, ` = andú + `)
+        contains(html, `invoke__">Ñandú</span>`)
+        contains(html, `doña<span class="chimera-bracket-1">)</span>`)
+    end,
+
+    ["type tests color their types and classes"] = function()
+        const html = CodeBlock([====[if x is not string or v is vector { x, y } then end
+if c is Cat(name, age is number) or p is geo.point { x } or o implements Named then end]====]):to_html()
+        contains(html, `<span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-keyword">string</span>`)
+        contains(html, `<span class="hljs-keyword">is</span> <span class="hljs-keyword">vector</span>`)
+        contains(html, `<span class="hljs-keyword">is</span> <span class="hljs-title class_">Cat</span><span class="chimera-bracket-1">(</span>name`)
+        contains(html, `age <span class="hljs-keyword">is</span> <span class="hljs-keyword">number</span>`)
+        contains(html, `<span class="hljs-title class_">geo</span>.<span class="hljs-title class_">point</span>`)
+        contains(html, `<span class="hljs-keyword">implements</span> <span class="hljs-title class_">Named</span>`)
+        excludes(html, "invoke__")
+    end,
+
+    ["Self is a literal like self"] = function()
+        const html = CodeBlock([====[function copy(self): Self return Self(self.inner) end]====]):to_html()
+        contains(html, `</span>: <span class="hljs-literal">Self</span>`)
+        contains(html, `<span class="hljs-keyword">return</span> <span class="hljs-literal">Self</span>`)
+        excludes(html, "invoke__")
+    end,
+
+    ["a type test's alternatives color like the first"] = function()
+        const html = CodeBlock([====[if x is nil | string | geo.Point then end
+if b is Box(inner is nil | none) | Cat(name) then end
+local y: number | string = 1]====]):to_html()
+        contains(html, `| <span class="hljs-keyword">string</span>`)
+        contains(html, `| <span class="hljs-title class_">geo</span>.<span class="hljs-title class_">Point</span>`)
+        contains(html, `<span class="hljs-literal">nil</span> | <span class="hljs-literal">none</span>`)
+        contains(html, `| <span class="hljs-title class_">Cat</span><span class="chimera-bracket-1">(</span>name`)
+        contains(html, `<span class="hljs-type">number</span> | <span class="hljs-type">string</span>`)
+        excludes(html, "invoke__")
+    end,
+
     ["as is a keyword and brackets are colored by depth"] = function()
         const html = CodeBlock("const .{ name, role as job } = f({ [1] = (2) })"):to_html()
         contains(html, `role <span class="hljs-keyword">as</span> job`)
@@ -52,10 +90,10 @@ end]====]):to_html()
     end,
 
     ["bundles keep their dot with the bracket"] = function()
-        const html = CodeBlock("const pair = .(1, 2)\nif r is Ok.(value) then end"):to_html()
+        const html = CodeBlock("const pair = .(1, 2)\nconst Pair.(value) = pair"):to_html()
         const opener = `<span class="chimera-bracket-1 chimera-bundle-bracket">{DOT}(</span>`
         contains(html, `= {opener}<span class="hljs-number">1</span>`)
-        contains(html, `<span class="hljs-title class_">Ok</span>{opener}value`)
+        contains(html, `<span class="hljs-title class_">Pair</span>{opener}value`)
     end,
 
     ["destructuring patterns keep their dot with the bracket"] = function()
@@ -71,6 +109,15 @@ end]====]):to_html()
         contains(html, `<span class="chimera-bracket-2">]</span>.3, <span class="hljs-number">1.5</span>`)
         excludes(html, `<span class="hljs-number">.2</span>`)
         excludes(html, `<span class="hljs-number">1.2</span>`)
+    end,
+
+    ["integer suffixes are part of the number"] = function()
+        const html = CodeBlock("print(7_int, 10int, 12312321u64, 0xff_u8, 0b1010_i8, 0o755_u16, 3i16, 7i, 1e5)"):to_html()
+        for
+            _, literal in { "7_int", "10int", "12312321u64", "0xff_u8", "0b1010_i8", "0o755_u16", "3i16", "7i", "1e5" }
+        do
+            contains(html, `<span class="hljs-number">{literal}</span>`)
+        end
     end,
 
     ["bundle types highlight every member as a type"] = function()
@@ -95,6 +142,41 @@ end]====]):to_html()
     end,
 
 
+    ["placement modifiers and the implement target are keywords before a member"] = function()
+        const keyword = function(word: string): string
+            return `<span class="hljs-keyword">{word}</span>`
+        end
+        const html = CodeBlock([====[
+            trait Plugin
+                expect class to implement function name(): string
+                public static const MAX = 10
+                shared version = "1.0"
+                own registry = {}
+                scoped function encode(self) end
+                expect trait to implement inherit(traits) function encode(Self) end
+            end
+        ]====]):to_html()
+        for _, word in { "static", "shared", "own", "scoped", "to", "implement", "inherit", "traits" } do
+            contains(html, keyword(word))
+        end
+        excludes(CodeBlock("local shared = 1"):to_html(), keyword("shared"))
+        excludes(CodeBlock("print(static)"):to_html(), keyword("static"))
+        excludes(CodeBlock("const to = 1"):to_html(), keyword("to"))
+        excludes(CodeBlock("implement(x)"):to_html(), keyword("implement"))
+        excludes(CodeBlock("own = 5"):to_html(), keyword("own"))
+        contains(Code("expect class to implement"):to_html(), keyword("implement"))
+        contains(Code("class to implement"):to_html(), keyword("to"))
+    end,
+    ["a class name before angle brackets makes them a type's arguments"] = function()
+        const type_span = function(name: string): string
+            return `<span class="hljs-type">{name}</span>`
+        end
+        contains(Code("Vec<u8>"):to_html(), type_span("u8"))
+        contains(Code("Vec<string>"):to_html(), type_span("string"))
+        contains(Code("OrderedMap<string, number>"):to_html(), type_span("number"))
+        contains(CodeBlock("local v = Vec<<number>>()"):to_html(), type_span("number"))
+        excludes(CodeBlock("if count < limit then end"):to_html(), type_span("limit"))
+    end,
     ["try is a keyword only in front of an expression"] = function()
         const keyword = `<span class="hljs-keyword">try</span>`
         contains(CodeBlock("const r = try read(path)"):to_html(), keyword)
@@ -115,6 +197,15 @@ end]====]):to_html()
         contains(html, `<span class="hljs-keyword">extends</span>`)
         excludes(CodeBlock("local declare = 1"):to_html(), `<span class="hljs-keyword">declare</span>`)
         excludes(CodeBlock("print(extern)"):to_html(), `<span class="hljs-keyword">extern</span>`)
+    end,
+
+    ["inherit and its placement words are keywords before a member"] = function()
+        const html = CodeBlock("trait Counter\n    inherit(own & classes) count = 0\nend"):to_html()
+        contains(html, `<span class="hljs-keyword">inherit</span>`)
+        contains(html, `<span class="hljs-keyword">own</span>`)
+        contains(html, `<span class="hljs-keyword">classes</span>`)
+        excludes(CodeBlock("inherit(objects)"):to_html(), `<span class="hljs-keyword">inherit</span>`)
+        excludes(CodeBlock("local objects = own(classes)"):to_html(), `<span class="hljs-keyword">objects</span>`)
     end,
 
     ["read and write are keywords only in types"] = function()
