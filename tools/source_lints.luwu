@@ -5,6 +5,7 @@
 const fs = require("@std/fs")
 const http = require("@std/net/http")
 const time = require("@std/time")
+const edit = require("./edit")
 
 --- A change a quick fix makes. Without an end, it inserts `newText` at its start.
 export type LintEdit = {
@@ -414,9 +415,9 @@ export function lint_source(source: string): { SourceLint }
     return lints
 end
 
---- `path` ends in `.luwu`, for listing source files.
+--- `path` ends in `.luwu` and isn't the editor's check copy, for listing source files.
 const function is_luwu(path: string): boolean
-    return path:endswith(".luwu")
+    return path:endswith(".luwu") and not edit.is_check_copy(path)
 end
 
 --- The lints of every `.luwu` file in `folders` that has any.
@@ -459,7 +460,8 @@ end
 
 --[=[
     Keeps the lints luwu-lsp shows for a site's sources current. The watcher calls [LintSender:send] when a source
-    changes and [LintSender:send_if_due] while it waits.
+    changes and [LintSender:send_if_due] while it waits. Linting every source takes about a third of a second.
+    [LintSender:send_if_due] only posts the lints from the last change again.
 ]=]
 export class LintSender(
     public const port: number,
@@ -468,21 +470,32 @@ export class LintSender(
     private sent_at = -math.huge
     --- Whether the last send reached luwu-lsp, so a change either way is printed once.
     private reached: boolean? = nil
+    --- The lints from the last time [LintSender:send] linted the sources.
+    private lints: FileLints = {}
 
+    --- Lints the sources and sends the lints to luwu-lsp.
     public function send(self)
+        self.lints = lint_folders(self.folders)
+        self:post()
+    end
+
+    --- Sends the last lints again once [RESEND_SECONDS] have passed since the last send.
+    public function send_if_due(self)
+        os.clock() - self.sent_at >= RESEND_SECONDS or (return)
+        self:post()
+    end
+
+    private function post(self)
         self.sent_at = os.clock()
-        const reached = send_lints(self.port, lint_folders(self.folders))
+        const reached = send_lints(self.port, self.lints)
         if reached ~= self.reached then
-            const status = if reached
-                then `sending source lints to luwu-lsp on port {self.port}`
-                else `luwu-lsp isn't taking diagnostics on port {self.port}; sending again every {RESEND_SECONDS}s`
+            const status =
+                if reached then
+                    `sending source lints to luwu-lsp on port {self.port}`
+                else
+                    `luwu-lsp isn't taking diagnostics on port {self.port}; sending again every {RESEND_SECONDS}s`
             print(status)
         end
         self.reached = reached
-    end
-
-    public function send_if_due(self)
-        os.clock() - self.sent_at >= RESEND_SECONDS or (return)
-        self:send()
     end
 end

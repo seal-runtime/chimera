@@ -6,6 +6,7 @@ const fs = require("@std/fs")
 const process = require("@std/process")
 const serve_module = require("./serve")
 const .{ LintSender } = require("./source_lints")
+const edit = require("./edit")
 const .{ sources_fingerprint } = serve_module
 type .{ WatchStart } = serve_module
 
@@ -14,7 +15,7 @@ type .{ WatchStart } = serve_module
     source lists the temporary file first.
 ]=]
 const function touches_luwu(paths: { string }): boolean
-    for _, path in paths when path:endswith(".luwu") do
+    for _, path in paths when path:endswith(".luwu") and not edit.is_check_copy(path) do
         return true
     end
     return false

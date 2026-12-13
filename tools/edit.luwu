@@ -1,0 +1,4294 @@
+--!strict
+--!optimize 2
+--!lint ConstLocal
+
+--[=[
+    The dev server's source editor. A page served with `edit = true` gets an edit button on each heading, which opens
+    the whole file that made the section with the section's lines marked. The editor highlights the code, checks it
+    with `seal check` as you type, and saves the whole file. The dev server then rebuilds the page.
+]=]
+
+const fs = require("@std/fs")
+const process = require("@std/process")
+const format = require("@std/io/format")
+const luau = require("@std/luau")
+const datetime = require("@std/time/datetime")
+const .{ Text } = collections
+
+--- A source file as the editor opens it.
+export type SourceFile = {
+    file: string,
+    text: string,
+}
+
+--- The lines of a section, counting from 1 and including both ends.
+export type Section = {
+    start: number,
+    finish: number,
+}
+
+--- A problem `seal check` found, at a line and column of the edited text.
+export type Diagnostic = {
+    line: number,
+    column: number,
+    --- What kind of problem, like `TypeError` or `LocalUnused`.
+    kind: string,
+    message: string,
+}
+
+--- What the lexer was in the middle of at the start of a line.
+type LineState = {
+    --- How deep in `(`, `{` and `[` the line starts.
+    depth: number,
+    --- The line that opened the string or comment the line starts inside, or nil when it starts in code.
+    inside_since: number?,
+}
+
+--- What the lexer is reading. A backtick string's interpolation is code, and its `}` returns to the string.
+type Mode =
+    | { kind: "Code" }
+    | { kind: "Quoted", quote: "\"" | "'" }
+    | { kind: "Backtick" }
+    | { kind: "Interpolation", depth: number }
+    | { kind: "Long", close: string }
+    | { kind: "LineComment" }
+
+const OPENERS: { [string]: true? } = {
+    ["("] = true,
+    ["{"] = true,
+    ["["] = true,
+}
+
+const CLOSERS: { [string]: true? } = {
+    [")"] = true,
+    ["}"] = true,
+    ["]"] = true,
+}
+
+--- The part of a check copy's name between the original's name and its extension.
+const CHECK_MARKER = ".chimera-check"
+
+--[=[
+    Whether `path` is a hidden copy the editor wrote for `seal check`. The dev server's rebuilds skip these, since
+    they only exist while a check runs.
+]=]
+export function is_check_copy(path: string): boolean
+    const name = fs.path.child(path) or path
+    return name:startswith(".") and name:contains(CHECK_MARKER)
+end
+
+--- A source file's text with Windows line endings made `\n`, so every line ends in one grapheme.
+const function source_text(file: string): Text
+    const text = Text(fs.readfile(file))
+    text:replace("\r\n", "\n")
+    return text
+end
+
+--- Whether the graphemes of `text` from position `at` spell `word`.
+const function spells(text: Text, at: number, word: string): boolean
+    for offset, grapheme in Text(word) when text:get(at + offset - 1) ~= grapheme do
+        return false
+    end
+    return true
+end
+
+--[=[
+    The closing bracket of a long string or comment that opens at position `at` (`[[`, `[==[`) and the position
+    after its opening, or nil when none opens there.
+]=]
+const function long_close(text: Text, at: number): (string?, number)
+    if text:get(at) ~= "[" then
+        return nil, at
+    end
+
+    local after = at + 1
+    while text:get(after) == "=" do
+        after += 1
+    end
+    if text:get(after) ~= "[" then
+        return nil, at
+    end
+
+    const equals = string.rep("=", after - at - 1)
+    return `]{equals}]`, after + 1
+end
+
+--[=[
+    Where each line of `text` starts: its bracket depth and whether it starts inside a string or comment. It reads
+    Luwu closely enough to find where a call ends: strings, backtick interpolation, long brackets and comments.
+]=]
+const function line_states(text: Text): { LineState }
+    const states: { LineState } = {
+        {
+            depth = 0,
+            inside_since = nil,
+        },
+    }
+    const modes: { Mode } = { { kind = "Code" } }
+    const function enter(mode: Mode)
+        table.insert(modes, mode)
+    end
+    local depth = 0
+    local line = 1
+    local opened_on = 1
+    local at = 1
+    while const grapheme = text:get(at) do
+        const mode = modes[#modes]
+        if grapheme == "\n" then
+            if mode.kind == "LineComment" then
+                table.remove(modes)
+            end
+            line += 1
+            const top = modes[#modes]
+            const in_code = top.kind == "Code" or top.kind == "Interpolation"
+            states[line] = {
+                depth = depth,
+                inside_since = if in_code then nil else opened_on,
+            }
+            at += 1
+            continue
+        end
+
+        if mode.kind == "Quoted" then
+            if grapheme == "\\" then
+                at += 2
+                continue
+            end
+            if grapheme == mode.quote then
+                table.remove(modes)
+            end
+            at += 1
+            continue
+        end
+
+        if mode.kind == "Backtick" then
+            if grapheme == "\\" then
+                at += 2
+                continue
+            end
+            if grapheme == "`" then
+                table.remove(modes)
+            elseif grapheme == "{" then
+                enter({
+                    kind = "Interpolation",
+                    depth = depth,
+                })
+            end
+            at += 1
+            continue
+        end
+
+        if mode.kind == "Long" then
+            if spells(text, at, mode.close) then
+                table.remove(modes)
+                at += #mode.close
+                continue
+            end
+            at += 1
+            continue
+        end
+
+        if mode.kind == "LineComment" then
+            at += 1
+            continue
+        end
+
+        -- Code, or code inside a backtick string's interpolation.
+        if spells(text, at, "--") then
+            const close, after = long_close(text, at + 2)
+            if close then
+                opened_on = line
+                enter({
+                    kind = "Long",
+                    close = close,
+                })
+                at = after
+                continue
+            end
+            enter({ kind = "LineComment" })
+            at += 2
+            continue
+        end
+
+        const close, after = long_close(text, at)
+        if close then
+            opened_on = line
+            enter({
+                kind = "Long",
+                close = close,
+            })
+            at = after
+            continue
+        end
+
+        if grapheme == "\"" or grapheme == "'" then
+            opened_on = line
+            enter({
+                kind = "Quoted",
+                quote = grapheme,
+            })
+        elseif grapheme == "`" then
+            opened_on = line
+            enter({ kind = "Backtick" })
+        elseif
+            grapheme == "}"
+            and mode.kind == "Interpolation"
+            and depth == mode.depth
+        then
+            table.remove(modes)
+        elseif OPENERS[grapheme] then
+            depth += 1
+        elseif CLOSERS[grapheme] then
+            depth -= 1
+        end
+        at += 1
+    end
+    -- The state after the last line, so a call that ends on it can be measured.
+    states[line + 1] = {
+        depth = depth,
+        inside_since = nil,
+    }
+    return states
+end
+
+--[=[
+    The lines of the call or statement that starts on `line`. A line inside a string or comment moves up to the
+    line that opened it. The snippet ends on the line that closes every bracket opened since its start.
+]=]
+const function call_range(states: { LineState }, line: number, line_count: number): (number, number)
+    local start = math.clamp(line, 1, line_count)
+    while const since = states[start].inside_since do
+        start = since
+    end
+
+    const base = states[start].depth
+    for finish = start, line_count do
+        const after = states[finish + 1] or (return start, line_count)
+        const closed = after.depth <= base and after.inside_since == nil
+        if closed then
+            return start, finish
+        end
+    end
+    return start, line_count
+end
+
+--- The lines of `text`, without their line endings.
+const function lines_of(text: Text): { Text }
+    const lines = text:split("\n")
+    if #lines[#lines] == 0 then
+        table.remove(lines)
+    end
+    return lines
+end
+
+--- Whether `grapheme` is a space or a tab.
+const function is_space(grapheme: string?): boolean
+    return grapheme == " " or grapheme == "\t"
+end
+
+--- Whether every grapheme of `line` before `position` is a space or a tab.
+const function indented_to(line: Text, position: number): boolean
+    for before = 1, position - 1 when not is_space(line:get(before)) do
+        return false
+    end
+    return true
+end
+
+--- Whether `line` sets a table field (`name = ...`) instead of starting a call or statement.
+const function is_field(line: Text): boolean
+    -- Only the line's first name counts, and only when nothing but indentation comes before it.
+    for position, name in line:words(1, nil, "name") do
+        return false if not indented_to(line, position)
+
+        local after = position + #name
+        while is_space(line:get(after)) do
+            after += 1
+        end
+        return line:get(after) == "=" and line:get(after + 1) ~= "="
+    end
+    return false
+end
+
+--- Whether `line` holds nothing but whitespace.
+const function is_blank(line: Text): boolean
+    return line:tostring():trim() == ""
+end
+
+--[=[
+    The line that opened the innermost bracket `line` starts inside: a table's `{` or a call's `(`. Lines inside a
+    string or comment never count as that line.
+]=]
+const function opener_of(states: { LineState }, line: number): number
+    const depth = states[line].depth
+    for above = line - 1, 1, -1 do
+        const state = states[above]
+        if state.inside_since == nil and state.depth < depth then
+            return above
+        end
+    end
+    return 1
+end
+
+--[=[
+    The line that closes the bracket `start` is inside of, or the last line when nothing does. A section stops
+    before it.
+]=]
+const function closer_after(states: { LineState }, start: number, line_count: number): number
+    const depth = states[start].depth
+    for line = start, line_count do
+        const after = states[line + 1] or return line_count
+        if after.inside_since == nil and after.depth < depth then
+            return line
+        end
+    end
+    return line_count
+end
+
+--[=[
+    The lines of the section made on `line` of `file`, for the editor to mark.
+
+    - A heading's call runs to the line before `next_line`, the next heading made in the same list, or to the end of the
+      list it's in.
+    - A heading made at a table field, like a library entry's `name = ...`, marks the whole table.
+    - `up` widens the section that many brackets out. A library's section heading has no line of its own, so the
+      editor asks for its first entry one level up, which is the `Section(...)` call.
+    - `only` marks just the call or field on `line`, for an element that isn't a section, like a page's summary.
+]=]
+export function section(file: string, line: number, next_line: number?, up: number, only: boolean?): Section
+    const text = source_text(file)
+    const lines = lines_of(text)
+    const states = line_states(text)
+    local start = math.clamp(line, 1, #lines)
+    while const since = states[start].inside_since do
+        start = since
+    end
+
+    if only then
+        const first, last = call_range(states, start, #lines)
+        return {
+            start = first,
+            finish = last,
+        }
+    end
+
+    const field = is_field(lines[start])
+    if field then
+        start = opener_of(states, start)
+    end
+    for _ = 1, up do
+        start = opener_of(states, start)
+    end
+    if field or up > 0 then
+        const first, last = call_range(states, start, #lines)
+        return {
+            start = first,
+            finish = last,
+        }
+    end
+
+    const closer = closer_after(states, start, #lines)
+    local finish = if next_line and next_line > start and next_line <= closer then next_line - 1 else closer - 1
+    finish = math.max(finish, start)
+    while finish > start and is_blank(lines[finish]) do
+        finish -= 1
+    end
+    return {
+        start = start,
+        finish = finish,
+    }
+end
+
+--- `file` as the editor opens it.
+export function read(file: string): SourceFile
+    return {
+        file = file,
+        text = source_text(file):tostring(),
+    }
+end
+
+--[=[
+    Saves `text` as `file`. `expected` is what the file held when the editor opened it. If the file changed since,
+    nothing is written and the result is `"Changed"`.
+]=]
+export function write(file: string, expected: string, text: string): "Changed"?
+    const unchanged = source_text(file):equals(expected)
+    return "Changed" if not unchanged
+
+    const saved = Text(text)
+    saved:replace("\r\n", "\n")
+    fs.writefile(file, saved:tostring())
+    return nil
+end
+
+--- Saves this server made, so two backups in one second get different names.
+local backups_made = 0
+
+--- Why a backup was made: the file's text before a save, or a save that was refused.
+export type BackupKind = "Before" | "Refused"
+
+--[=[
+    Copies `text` into `folder` (the dev output's `edits/` folder), named after `file`, the time and `kind`. Every
+    save backs up the text it replaces, and a refused save backs up the text it didn't write, so an editor bug can't
+    lose what was typed.
+]=]
+export function back_up(folder: string, file: string, text: string, kind: BackupKind)
+    backups_made += 1
+    const flat = file:replace("\\", "/"):replace("/", "__")
+    const stamp = datetime.now():format("%Y-%m-%d-%H%M%S")
+    const label = if kind == "Before" then "before" else "refused"
+    fs.dir.ensure(folder, true)
+    fs.writefile(fs.path.join(folder, `{stamp}-{backups_made}-{label}-{flat}.bak`), text)
+end
+
+--[=[
+    The syntax error that keeps `text` from compiling, like `line 118: Expected ',' after table constructor element`,
+    or nil when it compiles. Saves use it so an edit can't leave a file that doesn't parse.
+]=]
+export function syntax_error(text: string): string?
+    const compiled = luau.bytecode(text)
+    return nil if typeof(compiled) ~= "error"
+
+    const message = format.uncolor(tostring(compiled)):trim()
+    const line, problem = string.match(message, "^syntax error: (%d+): (.*)$")
+    return if line and problem then `line {line}: {problem}` else message
+end
+
+--[=[
+    What `seal check` reports about `text` as the contents of `file`. It checks a hidden copy next to `file`, so the
+    copy's requires resolve like the file's do, then removes the copy. `seal` is the seal executable to run.
+]=]
+export function check(seal: string, file: string, text: string): { Diagnostic }
+    local folder = fs.path.parent(file) or "."
+    const name = fs.path.child(file) or file
+    local stem, extension = string.match(name, "^(.*)(%.%w+)$")
+    local checked_text = text
+    -- An `init` file is the module of its whole folder and resolves requires from the folder's parent. Its copy sits
+    -- there too, named after the folder, with `@self/` (which only `init` files have) spelled as the folder.
+    if stem == "init" then
+        const module_folder = folder
+        stem = fs.path.child(module_folder) or "init"
+        folder = fs.path.parent(module_folder) or "."
+        const spelled = Text(text)
+        spelled:replace("\"@self/", `"./{stem}/`)
+        checked_text = spelled:tostring()
+    end
+    const copy_name = `.{stem or name}{CHECK_MARKER}{extension or ".luwu"}`
+    const copy = fs.path.join(folder, copy_name)
+    fs.writefile(copy, checked_text)
+    const result = process.run({
+        program = seal,
+        args = { "check", copy_name },
+        cwd = folder,
+    })
+    fs.removefile(copy)
+
+    const diagnostics: { Diagnostic } = {}
+    --- Each diagnostic's message, built up as its later lines come.
+    const messages: { Text } = {}
+    for _, line in string.split(format.uncolor(result.stdout .. "\n" .. result.stderr), "\n") do
+        const path, row, column, kind, message = string.match(line, "^(.-):(%d+):(%d+): ([^:]+): (.*)$")
+        if path == copy_name and row and column and kind and message then
+            table.insert(diagnostics, {
+                line = tonumber(row) or 1,
+                column = tonumber(column) or 1,
+                kind = kind,
+                message = message,
+            })
+            table.insert(messages, Text(message))
+            continue
+        end
+
+        -- A message's later lines (its help, its type details) are indented under its first.
+        const last = messages[#messages]
+        const continues = last and line ~= "" and not line:startswith("seal check:")
+        if last and continues then
+            last:push("\n", line)
+        end
+    end
+    for index, diagnostic in diagnostics do
+        diagnostic.message = messages[index]:tostring()
+    end
+    return diagnostics
+end
+
+--[=[
+    The script the dev server adds to each page when editing is on, built for editing a site's text on a phone. Every
+    heading that records where it was made gets an edit button. It opens the file behind the section, scrolled to the
+    section with its lines marked. The code is highlighted as you type and checked with `seal check` after a pause.
+
+    The editor fills the part of the screen the keyboard leaves, with its buttons at the bottom. A round button follows
+    the cursor and opens a radial menu of things to insert, which depend on whether the cursor is in a string, an
+    interpolation or code. Preview saves, hides the editor and lets the page rebuild, and a button brings the editor
+    back as it was. The editor keeps its own undo history for the browser session, so saving and previewing don't
+    lose it. Live reload waits while the editor is open.
+
+    `window.chimeraEditInserts` adds a site's own items to the menu (see `ServeOptions.inserts`).
+]=]
+export SCRIPT = [==[
+<style>
+.chimera-edit-section {
+  display: inline-flex; align-items: center; justify-content: center; margin-left: 0.4em; padding: 0.25em 0.35em; border: 1px solid var(--chimera-border, #888); border-radius: 6px;
+  background: var(--chimera-surface, #222); color: var(--chimera-muted, #aaa); font: 500 0.6em system-ui, sans-serif;
+  vertical-align: middle; cursor: pointer;
+}
+.chimera-edit-back {
+  position: fixed; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 2147483000;
+  display: flex; border-radius: 999px; overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+.chimera-edit-back button {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 7px 12px; border: 0; border-radius: 0;
+  background: var(--chimera-primary, #f80); color: var(--chimera-primary-text, #111); font: 600 13px system-ui, sans-serif;
+}
+.chimera-edit-back button + button { border-left: 1px solid rgba(0, 0, 0, 0.2); padding: 7px 10px; }
+.chimera-edit-back[hidden], .chimera-edit-sheet[hidden], .chimera-edit-find[hidden], .chimera-edit-list[hidden],
+.chimera-edit-fab[hidden], .chimera-edit-radial[hidden], .chimera-edit-code[hidden], .chimera-edit-prose[hidden] { display: none; }
+.chimera-edit-group[hidden], .chimera-edit-more[hidden], .chimera-edit-place[hidden],
+.chimera-edit-more button[hidden] { display: none; }
+.chimera-edit-prose { padding: 4px 16px 40vh; max-width: 46rem; }
+.chimera-edit-prose-label {
+  display: flex; align-items: center; gap: 6px; margin: 6px 0 6px; font: 600 10px ui-monospace, monospace;
+  color: var(--chimera-muted, #aaa);
+}
+.chimera-edit-block { position: relative; }
+.chimera-edit-children {
+  margin: 6px 0 0 4px; padding-left: 12px;
+  border-left: 2px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.chimera-edit-folded > .chimera-edit-children { display: none; }
+.chimera-edit-list > .chimera-edit-paragraph { display: none; }
+.chimera-edit-call > .chimera-edit-children {
+  margin-left: 0; padding: 4px 10px 8px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 10px;
+}
+.chimera-edit-arglist > .chimera-edit-prose-label > span {
+  padding: 2px 10px; border-radius: 8px 8px 0 0; font-weight: 600;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.chimera-edit-arglist > .chimera-edit-children {
+  border-left-color: color-mix(in srgb, currentColor 12%, transparent); border-left-width: 3px;
+}
+.chimera-edit-sheet .chimera-edit-prose-label button.chimera-edit-tool.chimera-edit-fold {
+  border: 0; background: none; color: inherit; opacity: 0.7; padding: 0 6px; font-size: 14px; min-width: 0;
+  min-height: 0; height: auto; box-shadow: none;
+  transition: transform 0.15s ease;
+}
+.chimera-edit-folded > .chimera-edit-prose-label button.chimera-edit-fold { transform: rotate(-90deg); }
+.chimera-edit-prose-code {
+  display: block; margin: 0; padding: 8px 10px; border-radius: 6px; outline: none; overflow-x: auto; white-space: pre;
+  font: 0.78em/1.45 ui-monospace, "JetBrains Mono", Menlo, monospace; tab-size: 4;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.chimera-edit-prose-code:focus { box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
+.chimera-edit-dragging { z-index: 4; opacity: 0.85; background: var(--chimera-surface, #222); border-radius: 8px; }
+.chimera-edit-reordering .chimera-edit-block:not(.chimera-edit-dragging) { transition: transform 0.15s ease; }
+.chimera-edit-reordering .chimera-edit-insert { visibility: hidden; }
+.chimera-edit-drag {
+  position: relative; touch-action: none; cursor: grab; font-size: 18px; line-height: 1; padding: 2px 8px 2px 0;
+  color: var(--chimera-muted, #aaa); user-select: none;
+}
+/* The block controls are small, and each one's touch area reaches 8px past what it draws. */
+/* More specific than the toolbar's button rule, which comes later. */
+.chimera-edit-sheet .chimera-edit-insert button.chimera-edit-insert-button {
+  position: relative; min-width: 0; min-height: 0; border: 0; background: none; color: var(--chimera-muted, #aaa);
+}
+.chimera-edit-sheet .chimera-edit-insert button.chimera-edit-insert-button::after { content: ""; position: absolute; inset: -8px; }
+.chimera-edit-drag::after { content: ""; position: absolute; inset: -10px -6px -10px -10px; }
+/* The delete button's touch area reaches up and sideways but not down onto the text under it. */
+.chimera-edit-sheet .chimera-edit-prose-label button.chimera-edit-delete {
+  position: relative; margin-left: auto; min-width: 0; min-height: 0; padding: 2px; border: 0; background: none;
+  color: var(--chimera-muted, #aaa); opacity: 0.8;
+}
+.chimera-edit-sheet .chimera-edit-prose-label button.chimera-edit-delete::after {
+  content: ""; position: absolute; top: -12px; left: -12px; right: -12px; bottom: 0;
+}
+.chimera-edit-delete svg { display: block; width: 12px; height: 12px; }
+.chimera-edit-insert { display: flex; align-items: center; gap: 6px; height: 12px; margin: 10px 0 4px; }
+.chimera-edit-insert::before, .chimera-edit-insert::after {
+  content: ""; flex: 1; border-top: 1px dashed var(--chimera-border, #888); opacity: 0.5;
+}
+.chimera-edit-sheet .chimera-edit-insert button.chimera-edit-insert-button {
+  display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0;
+  font: 600 13px/1 system-ui, sans-serif; border-radius: 50%; background: var(--chimera-surface, #222);
+  border: 1px solid var(--chimera-border, #888);
+}
+.chimera-edit-sheet button.chimera-edit-block-button {
+  min-width: 30px; min-height: 26px; padding: 0 8px; font: 600 14px system-ui, sans-serif;
+}
+.chimera-edit-popup {
+  position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 10px;
+  border: 1px solid var(--chimera-border, #888); background: var(--chimera-surface, #222);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+.chimera-edit-popup[hidden] { display: none; }
+.chimera-edit-sheet .chimera-edit-popup button.chimera-edit-tool {
+  border: 0; background: none; text-align: left; padding: 9px 12px; font-weight: 500;
+}
+.chimera-edit-paragraph {
+  color: var(--chimera-text, #eee); font: 16px/1.6 var(--chimera-font, system-ui), system-ui, sans-serif;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.chimera-edit-prose-text { outline: none; border-radius: 4px; }
+.chimera-edit-prose-text:empty { display: inline-block; min-width: 8em; }
+.chimera-edit-prose-text:empty::before { content: "Type here"; color: var(--chimera-muted, #aaa); }
+.chimera-edit-prose-text:focus { background: color-mix(in srgb, var(--chimera-primary, #f80) 9%, transparent); }
+.chimera-edit-heading { font-size: 1.3em; font-weight: 700; line-height: 1.3; }
+.chimera-edit-item { padding-left: 1.3em; position: relative; }
+.chimera-edit-item::before { content: "•"; position: absolute; left: 0.35em; color: var(--chimera-muted, #aaa); }
+.chimera-edit-note { color: var(--chimera-muted, #aaa); font-size: 0.95em; }
+.chimera-edit-prose code.chimera-edit-inline {
+  font: 0.88em ui-monospace, monospace; padding: 0.05em 0.3em; border-radius: 4px;
+  background: var(--chimera-surface, #222); border: 1px solid var(--chimera-border, #888);
+}
+.chimera-edit-chip {
+  padding: 0 0.3em; border-radius: 4px; color: var(--chimera-primary, #f80); text-decoration: underline;
+  background: color-mix(in srgb, var(--chimera-primary, #f80) 12%, transparent); user-select: all;
+}
+.chimera-edit-tabs { display: flex; flex: none; border: 1px solid var(--chimera-border, #888); border-radius: 8px; overflow: hidden; }
+.chimera-edit-sheet .chimera-edit-tabs button {
+  margin: 0; padding: 4px 12px; border: 0; border-radius: 0; background: none; color: var(--chimera-muted, #aaa);
+  font: 600 13px system-ui, sans-serif;
+}
+.chimera-edit-sheet .chimera-edit-tabs button[aria-selected="true"] {
+  background: var(--chimera-primary, #f80); color: var(--chimera-primary-text, #111);
+}
+.chimera-edit-group { display: flex; gap: 5px; }
+.chimera-edit-sheet button.chimera-edit-format { min-width: 36px; font-family: ui-monospace, monospace; }
+.chimera-edit-sheet button.chimera-edit-italic { font-style: italic; font-family: Georgia, serif; }
+.chimera-edit-sheet button.chimera-edit-bold { font-weight: 800; }
+.chimera-edit-more {
+  display: flex; flex-direction: column; gap: 2px; margin: 0 8px; padding: 4px; flex: none; border-radius: 10px;
+  border: 1px solid var(--chimera-border, #888); background: var(--chimera-surface, #222);
+}
+.chimera-edit-sheet .chimera-edit-more button.chimera-edit-tool {
+  border: 0; background: none; text-align: left; padding: 9px 10px; font-weight: 500; white-space: pre;
+}
+.chimera-edit-row .chimera-edit-icon { min-width: 32px; padding: 3px 6px; }
+.chimera-edit-icon svg { display: block; width: 18px; height: 18px; }
+.chimera-edit-sheet {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 2147483001; display: flex; flex-direction: column;
+  background: var(--chimera-background, #111); color: var(--chimera-text, #eee); font: 13px system-ui, sans-serif;
+  --line: 18px; --pad: 8px;
+}
+.chimera-edit-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; flex: none; }
+.chimera-edit-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--chimera-muted, #aaa); font-size: 12px; }
+.chimera-edit-summary { border: 0; background: none; color: var(--chimera-muted, #aaa); font: 600 12px system-ui, sans-serif; padding: 4px; }
+.chimera-edit-summary.chimera-edit-bad { color: var(--chimera-syntax-error, #f55); }
+.chimera-edit-list { flex: none; max-height: 25vh; overflow: auto; padding: 0 10px 6px; font: 12px/1.4 ui-monospace, monospace; }
+.chimera-edit-list button {
+  display: block; width: 100%; text-align: left; padding: 5px 0; border: 0; background: none;
+  color: var(--chimera-text, #eee); font: inherit; white-space: pre-wrap;
+}
+.chimera-edit-kind { color: var(--chimera-syntax-error, #f55); font-weight: 700; }
+.chimera-edit-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--chimera-border, #888); border-bottom: 1px solid var(--chimera-border, #888); }
+.chimera-edit-code { position: relative; display: flex; min-width: max-content; min-height: 100%; }
+.chimera-edit-wrap .chimera-edit-code { min-width: 0; }
+.chimera-edit-gutter, .chimera-edit-layer, .chimera-edit-sheet textarea, .chimera-edit-mirror {
+  margin: 0; font: 12.5px/var(--line) ui-monospace, monospace; tab-size: 4; white-space: pre; letter-spacing: 0;
+}
+.chimera-edit-wrap .chimera-edit-layer, .chimera-edit-wrap textarea, .chimera-edit-wrap .chimera-edit-mirror {
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/*
+  The textarea, the highlighted layer under it and the mirror that measures positions must lay text out exactly
+  alike, or a tap lands on different text than it shows. Every property that moves text is set the same on all three.
+*/
+.chimera-edit-gutter, .chimera-edit-layer, .chimera-edit-code textarea, .chimera-edit-mirror {
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%; text-indent: 0; word-spacing: 0; word-break: normal;
+  font-variant-ligatures: none; font-feature-settings: normal; font-kerning: none; text-rendering: auto;
+  border: 0; box-sizing: border-box;
+}
+/* A wrapped line continues indented, so it doesn't read as a new line of code. */
+@supports (text-indent: 1ch hanging each-line) {
+  .chimera-edit-wrap .chimera-edit-layer, .chimera-edit-wrap .chimera-edit-code textarea, .chimera-edit-wrap .chimera-edit-mirror {
+    text-indent: 6ch hanging each-line;
+  }
+}
+/* Highlighting only colors the code: bold or italic glyphs can be wider and would shift the text. */
+.chimera-edit-layer * { font-style: normal !important; font-weight: inherit !important; }
+.chimera-edit-gutter {
+  flex: none; padding: var(--pad) 8px var(--pad) 6px; text-align: right; color: var(--chimera-muted, #aaa);
+  user-select: none; position: sticky; left: 0; z-index: 2; background: var(--chimera-background, #111);
+}
+.chimera-edit-wrap .chimera-edit-gutter { display: none; }
+.chimera-edit-gutter .chimera-edit-error { color: var(--chimera-syntax-error, #f55); font-weight: 700; }
+.chimera-edit-area { position: relative; flex: 1; min-width: 0; }
+.chimera-edit-band {
+  position: absolute; left: 0; right: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--chimera-primary, #f80) 13%, transparent);
+  border-left: 3px solid var(--chimera-primary, #f80);
+}
+.chimera-edit-layer, .chimera-edit-mirror { padding: var(--pad); color: var(--chimera-text, #eee); pointer-events: none; }
+.chimera-edit-mirror { position: absolute; left: 0; right: 0; top: 0; visibility: hidden; }
+.chimera-edit-sheet textarea {
+  position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: var(--pad); border: 0;
+  resize: none; overflow: hidden; background: transparent; color: transparent;
+  caret-color: var(--chimera-text, #eee); outline: none;
+}
+.chimera-edit-find { display: flex; gap: 6px; padding: 6px 8px 0; flex: none; }
+.chimera-edit-find input {
+  flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--chimera-border, #888);
+  background: var(--chimera-surface, #222); color: var(--chimera-text, #eee); font: 14px ui-monospace, monospace;
+}
+.chimera-edit-row { display: flex; gap: 5px; align-items: center; padding: 4px 8px; flex: none; }
+.chimera-edit-preview { flex: none; width: 100%; border: 0; display: block; background: var(--chimera-background, #111); }
+.chimera-edit-preview[hidden] { display: none; }
+.chimera-edit-grip {
+  position: relative; z-index: 2; flex: none; height: 12px; display: flex; justify-content: center; align-items: center;
+  touch-action: none; border-top: 1px solid var(--chimera-border, #888); cursor: ns-resize;
+}
+.chimera-edit-grip[hidden] { display: none; }
+.chimera-edit-grip::before { content: ""; width: 40px; height: 4px; border-radius: 2px; background: var(--chimera-muted, #aaa); }
+/* A finger can grab the grip from a little below it too, over the top of the preview. */
+.chimera-edit-grip::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 40px; }
+.chimera-edit-tools { display: flex; gap: 5px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.chimera-edit-sheet button, .chimera-edit-fab, .chimera-edit-back, .chimera-edit-section {
+  box-sizing: border-box; text-transform: none; transition: none; transform: none; filter: none; cursor: pointer;
+}
+.chimera-edit-sheet button:hover, .chimera-edit-fab:hover, .chimera-edit-back:hover, .chimera-edit-section:hover {
+  transform: none; filter: none;
+}
+.chimera-edit-sheet button.chimera-edit-tool, .chimera-edit-find button {
+  flex: none; min-width: 34px; min-height: 32px; padding: 3px 8px; border-radius: 8px;
+  border: 1px solid var(--chimera-border, #888); background: var(--chimera-surface, #222);
+  color: var(--chimera-text, #eee); font: 600 13px system-ui, sans-serif;
+}
+.chimera-edit-sheet button.chimera-edit-tool:disabled { opacity: 0.35; }
+.chimera-edit-sheet button.chimera-edit-tool[aria-pressed="true"] { border-color: var(--chimera-primary, #f80); }
+.chimera-edit-row .chimera-edit-primary { background: var(--chimera-primary, #f80); color: var(--chimera-primary-text, #111); border: 0; }
+.chimera-edit-place {
+  flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 11px ui-monospace, monospace; color: var(--chimera-muted, #aaa);
+}
+.chimera-edit-place b { color: var(--chimera-text, #eee); }
+.chimera-edit-status { font-size: 12px; color: var(--chimera-muted, #aaa); padding: 2px 8px; flex: none; }
+.chimera-edit-status:empty { display: none; }
+.chimera-edit-fab {
+  position: fixed; z-index: 2147483002; display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; margin: -20px 0 0 -20px; padding: 0; border-radius: 50%;
+  border: 0; background: var(--chimera-primary, #f80); color: var(--chimera-primary-text, #111);
+  font: 700 24px/1 system-ui, sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); touch-action: none; opacity: 0.92;
+}
+.chimera-edit-radial { position: fixed; inset: 0; z-index: 2147483003; touch-action: none; }
+.chimera-edit-radial div {
+  position: absolute; transform: translate(-50%, -50%); padding: 9px 12px; border-radius: 999px; white-space: nowrap;
+  background: var(--chimera-surface, #222); color: var(--chimera-text, #eee); border: 1px solid var(--chimera-border, #888);
+  font: 600 14px system-ui, sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+.chimera-edit-radial div.chimera-edit-hot { background: var(--chimera-primary, #f80); color: var(--chimera-primary-text, #111); }
+</style>
+<script>
+(function () {
+  // The page inside the editor's preview pane runs without an editor of its own.
+  if (location.hash.indexOf("chimera-preview") !== -1) return;
+  var INDENT = "    ";
+  var MAX_HISTORY = 400;
+  var STORED_HISTORY = 60;
+  var JOIN_MS = 1000;
+  var SESSION_KEY = "chimera-editor-session";
+  // The headings that get an edit button, in page order.
+  var HEADINGS = "main h1[data-chimera-source], main h2[data-chimera-source], main h3[data-chimera-source]";
+  // Lucide's "pencil" icon (ISC license), drawn in the text color.
+  var PENCIL = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2"'
+    + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987'
+    + 'L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'
+    + '<path d="m15 5 4 4"/></svg>';
+  var touch = matchMedia("(pointer: coarse)").matches;
+
+  // Menu items by where the cursor is. `$` is where the selection or the cursor goes, and new lines take the
+  // current line's indentation.
+  var INSERTS = [
+    { label: "Code", where: "Text", text: '{Code("$")}' },
+    { label: "Italic", where: "Text", text: '{Emphasis("$")}' },
+    { label: "Bold", where: "Text", text: '{Strong("$")}' },
+    { label: "Page link", where: "Text", text: '{PageLink("$", "")}' },
+    { label: "Link", where: "Text", text: '{Link("$", "https://")}' },
+    { label: "Line break", where: "Text", text: " \\z\n$" },
+    { label: "Code", where: "Code", text: 'Code("$")' },
+    { label: "Italic", where: "Code", text: 'Emphasis("$")' },
+    { label: "Bold", where: "Code", text: 'Strong("$")' },
+    { label: "Paragraph", where: "Code", text: "Paragraph({\n    `$`,\n})," },
+    { label: "h2", where: "Code", text: 'h2("$"),' },
+    { label: "h3", where: "Code", text: 'h3("$"),' },
+    { label: "Code block", where: "Code", text: "CodeBlock([====[\n    $\n]====])," },
+  ].concat(window.chimeraEditInserts || []);
+
+  var opened = null;
+  var place = null;
+  var section = null;
+  var history = [];
+  var at = 0;
+  var last_typed = 0;
+  var highlight_timer = null;
+  var check_timer = null;
+  var caret_timer = null;
+  var check_number = 0;
+  var wrapping = touch;
+
+  // A rebuild doesn't reload the page while the editor is open: the preview pane reloads instead. A page that's left
+  // with the editor open, like a reload by hand, reopens it where it was (see the `pagehide` handler below).
+  window.chimeraHoldReload = function () {
+    return opened !== null;
+  };
+  var RESUME_KEY = "chimera-editor-resume";
+
+  function element(tag, class_name, parent) {
+    var made = document.createElement(tag);
+    if (class_name) made.className = class_name;
+    if (parent) parent.appendChild(made);
+    return made;
+  }
+
+  // A button that doesn't take the focus, so the keyboard stays up and the selection stays put.
+  function button(parent, label, action, class_name, hint) {
+    var made = element("button", "chimera-edit-tool" + (class_name ? " " + class_name : ""), parent);
+    made.type = "button";
+    made.textContent = label;
+    if (hint) made.title = hint;
+    made.addEventListener("pointerdown", function (event) { event.preventDefault(); });
+    made.addEventListener("mousedown", function (event) { event.preventDefault(); });
+    made.addEventListener("click", action);
+    return made;
+  }
+
+  // Lucide icons (ISC license), drawn in the text color.
+  function icon(paths) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"'
+      + ' stroke-linejoin="round" aria-hidden="true">' + paths + "</svg>";
+  }
+  var SAVE = icon('<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>'
+    + '<path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>');
+  var CROSS = icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
+
+  // After a preview: one button reopens the editor where it was, the other ends the editing session.
+  var back = element("div", "chimera-edit-back");
+  back.hidden = true;
+  var back_open = element("button", null, back);
+  back_open.type = "button";
+  back_open.innerHTML = PENCIL + " Editor";
+  var back_end = element("button", null, back);
+  back_end.type = "button";
+  back_end.innerHTML = CROSS;
+  back_end.title = "Stop editing";
+  back_end.querySelector("svg").style.cssText = "width: 16px; height: 16px; display: block;";
+
+  var sheet = element("div", "chimera-edit-sheet");
+  sheet.hidden = true;
+  var head = element("div", "chimera-edit-head", sheet);
+  var title = element("div", "chimera-edit-title", head);
+  var summary = element("button", "chimera-edit-summary", head);
+  summary.type = "button";
+  var list = element("div", "chimera-edit-list", sheet);
+  list.hidden = true;
+  var scroll = element("div", "chimera-edit-scroll", sheet);
+  var code = element("div", "chimera-edit-code", scroll);
+  var gutter = element("pre", "chimera-edit-gutter", code);
+  var edit_area = element("div", "chimera-edit-area", code);
+  var band = element("div", "chimera-edit-band", edit_area);
+  var layer = element("pre", "chimera-edit-layer", edit_area);
+  var mirror = element("div", "chimera-edit-mirror", edit_area);
+  var area = element("textarea", null, edit_area);
+  area.spellcheck = false;
+  area.setAttribute("autocapitalize", "off");
+  area.setAttribute("autocomplete", "off");
+  area.setAttribute("autocorrect", "off");
+  var status_line = element("div", "chimera-edit-status", sheet);
+  var find_bar = element("div", "chimera-edit-find", sheet);
+  find_bar.hidden = true;
+  var row = element("div", "chimera-edit-row", sheet);
+  var tools = element("div", "chimera-edit-tools", row);
+
+  var fab = element("button", "chimera-edit-fab");
+  fab.type = "button";
+  fab.textContent = "+";
+  fab.hidden = true;
+  var radial = element("div", "chimera-edit-radial");
+  radial.hidden = true;
+
+  function escape(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function status(text) {
+    status_line.textContent = text || "";
+  }
+
+  // The editor is an ordinary block over the visible part of the page, so its toolbar sits right above the keyboard.
+  // It isn't `position: fixed`: Edge on Android cuts fixed elements off above the bottom of what it shows. Shrinking
+  // the page for the keyboard (`interactive-widget=resizes-content`) doesn't help either, since Edge then draws
+  // nothing at all in that bottom band. Edge also reports the visible part 30px shorter than it shows while the
+  // keyboard is up (measured on a Galaxy phone, 2026-12-02), so the editor reaches 30px further there. Edge can show
+  // more than that below, so the editor runs on past the visible part (SPILL) with the preview pane filling the rest:
+  // whatever the browser shows under the toolbar is preview, never the page underneath.
+  var KEYBOARD_EXTRA = /EdgA\//.test(navigator.userAgent) ? 30 : 0;
+  var SPILL = 240;
+  var keyboard_up = false;
+
+  // The share of the visible page the editor covers. Below it, the page itself shows as a live preview. Dragging the
+  // grip at the editor's bottom edge changes it, and the browser remembers it.
+  var SHARE_KEY = "chimera-editor-share";
+  var share = 1;
+  try {
+    share = Math.min(1, Math.max(0.3, Number(localStorage.getItem(SHARE_KEY)) || 1));
+  } catch (error) {
+    share = 1;
+  }
+
+  // The height the editor and its preview share: the visible part of the page.
+  function full_height() {
+    var view = window.visualViewport;
+    if (!view) return innerHeight;
+    return view.height + (keyboard_up ? KEYBOARD_EXTRA : 0);
+  }
+
+  // Covers the visible part of the page with the editor, and splits it with the preview pane by the grip's share.
+  function place_sheet() {
+    var view = window.visualViewport;
+    keyboard_up = view ? view.height < screen.height * 0.75 : false;
+    var full = full_height();
+    sheet.style.top = window.scrollY + (view ? view.offsetTop : 0) + "px";
+    sheet.style.height = Math.round(full) + SPILL + "px";
+    grip.hidden = false;
+    preview.hidden = false;
+    preview.style.height = Math.round(full * (1 - share)) + SPILL - grip.offsetHeight + "px";
+    load_preview();
+    place_fab();
+  }
+
+  // The preview pane under the editor: a copy of this page that reloads by itself when the site rebuilds, scrolled to
+  // the section being edited. Scrolling it doesn't move the page or the editor.
+  var preview = element("iframe", "chimera-edit-preview");
+  preview.hidden = true;
+  preview.title = "Preview of this page";
+  var preview_heading = null;
+
+  function load_preview() {
+    var address = location.href.split("#")[0] + "#chimera-preview";
+    // An already loaded preview keeps where the reader scrolled it, and a draft build stays until the editor closes.
+    if (preview.dataset.loaded === "draft") return;
+    if (preview.dataset.loaded !== address) {
+      preview.dataset.loaded = address;
+      preview.src = address;
+    }
+  }
+
+  // Scrolls the preview to the heading of the section being edited.
+  function show_section_in_preview() {
+    var page = preview.contentDocument;
+    if (!page || preview_heading === null) return;
+    var heading = page.querySelectorAll(HEADINGS)[preview_heading];
+    if (heading) heading.scrollIntoView({ block: "start" });
+  }
+  preview.addEventListener("load", function () {
+    // Scrolling past the preview's end doesn't carry over to the page, which would pan it under the editor.
+    var page = preview.contentDocument;
+    if (page) page.documentElement.style.overscrollBehavior = "contain";
+    // A draft reload stays where the preview was scrolled. A fresh preview shows the section.
+    if (preview_keep_scroll !== null && preview.contentWindow) {
+      preview.contentWindow.scrollTo(0, preview_keep_scroll);
+      preview_keep_scroll = null;
+    } else {
+      show_section_in_preview();
+    }
+  });
+
+  var grip = element("div", "chimera-edit-grip");
+  grip.title = "Drag up to see a preview of the page";
+  var grip_from = null;
+  grip.addEventListener("pointerdown", function (event) {
+    event.preventDefault();
+    grip.setPointerCapture(event.pointerId);
+    grip_from = { y: event.clientY, share: share };
+  });
+  grip.addEventListener("pointermove", function (event) {
+    if (!grip_from) return;
+    share = Math.min(1, Math.max(0.3, grip_from.share + (event.clientY - grip_from.y) / full_height()));
+    place_sheet();
+  });
+  grip.addEventListener("pointerup", function () {
+    grip_from = null;
+    try {
+      localStorage.setItem(SHARE_KEY, String(share));
+    } catch (error) {
+      // The size lasts until the page reloads.
+    }
+  });
+
+  // The keyboard opening or closing resizes the editor. The cursor stays in view.
+  function fit_viewport() {
+    place_sheet();
+    if (opened && document.activeElement === area) reveal_cursor();
+  }
+
+  // A readout of the sizes the browser reports, for finding layout gaps on phones. `#chimera-debug` in the URL or the
+  // menu's "Show layout sizes" turns it on, and the browser session remembers it.
+  var DEBUG_KEY = "chimera-editor-debug";
+  var readout = null;
+  var readout_timer = null;
+  function toggle_readout() {
+    if (readout) {
+      clearInterval(readout_timer);
+      readout.remove();
+      readout = null;
+      try {
+        sessionStorage.removeItem(DEBUG_KEY);
+      } catch (error) {
+        // Without storage the readout is off after a reload anyway.
+      }
+      return;
+    }
+    try {
+      sessionStorage.setItem(DEBUG_KEY, "1");
+    } catch (error) {
+      // Without storage the readout goes away on a reload.
+    }
+    readout = element("pre", null, document.documentElement);
+    readout.style.cssText = "position: fixed; left: 4px; top: 40%; z-index: 2147483647; margin: 0; padding: 6px;"
+      + " font: 10px/1.25 monospace; background: rgba(0,0,0,0.85); color: #0f0; pointer-events: none;"
+      + " white-space: pre-wrap; max-width: calc(100vw - 8px);";
+    var show_sizes = function () {
+      var view = window.visualViewport || { height: 0, offsetTop: 0, pageTop: 0 };
+      var box = sheet.getBoundingClientRect();
+      var bar = row.getBoundingClientRect();
+      readout.textContent = [
+        "innerHeight " + innerHeight + "  outerHeight " + outerHeight,
+        "visualViewport h " + view.height.toFixed(1) + " top " + view.offsetTop.toFixed(1),
+        "clientHeight " + document.documentElement.clientHeight,
+        "screen " + screen.height + " avail " + screen.availHeight + " dpr " + devicePixelRatio,
+        "sheet top " + box.top.toFixed(1) + " bottom " + box.bottom.toFixed(1),
+        "toolbar bottom " + bar.bottom.toFixed(1),
+        "keyboard " + keyboard_up + "  " + navigator.userAgent.slice(-30),
+        "viewport meta " + ((document.querySelector('meta[name="viewport"]') || {}).content || "none"),
+      ].concat(below_sheet(box.bottom)).concat(pinned_elements()).join("\n");
+    };
+    // What the browser draws just below the editor and at the bottom of the window, innermost first.
+    var describe = function (node) {
+      var style = getComputedStyle(node);
+      var rect = node.getBoundingClientRect();
+      return node.tagName.toLowerCase() + (node.id ? "#" + node.id : "")
+        + (node.className && typeof node.className === "string" ? "." + node.className.trim().split(/\s+/).join(".") : "")
+        + " " + style.position + " " + rect.top.toFixed(0) + "-" + rect.bottom.toFixed(0);
+    };
+    var below_sheet = function (sheet_bottom) {
+      var lines = [];
+      [sheet_bottom + 5, sheet_bottom + 20, innerHeight - 3].forEach(function (y) {
+        var found = document.elementsFromPoint(innerWidth / 2, y).filter(function (node) { return node !== readout; });
+        lines.push("at y " + y.toFixed(0) + ": " + found.slice(0, 4).map(describe).join(" < "));
+      });
+      return lines;
+    };
+    // Every fixed or sticky element, since one of those could be pinned over the bottom.
+    var pinned_elements = function () {
+      return Array.prototype.filter.call(document.querySelectorAll("body *"), function (node) {
+        var position = getComputedStyle(node).position;
+        return (position === "fixed" || position === "sticky") && node !== readout && node.offsetParent !== null;
+      }).slice(0, 8).map(function (node) { return "pinned " + describe(node); });
+    };
+    readout_timer = setInterval(show_sizes, 500);
+  }
+  var debug_stored = false;
+  try {
+    debug_stored = sessionStorage.getItem(DEBUG_KEY) === "1";
+  } catch (error) {
+    debug_stored = false;
+  }
+  if (location.hash.indexOf("chimera-debug") !== -1 || debug_stored) toggle_readout();
+
+  if (window.visualViewport) {
+    visualViewport.addEventListener("resize", fit_viewport);
+    visualViewport.addEventListener("scroll", function () {
+      if (!sheet.hidden) place_sheet();
+    });
+  }
+  // The page is locked while the editor is open, but the browser still scrolls it to keep the cursor in view when the
+  // keyboard opens. The editor sits at the page's scroll position, so it follows.
+  window.addEventListener("scroll", function () {
+    if (!sheet.hidden) place_sheet();
+  });
+
+  // Where the cursor is ---------------------------------------------------------------------------------------------
+
+  // What the code at `position` is inside: "Text" (a backtick string), "Interpolation", "Code", "Quoted" (a plain
+  // string), "Long" (a long string) or "Comment". `start` is where that string or comment opened.
+  function context_at(text, position) {
+    var stack = [{ kind: "Code" }];
+    var index = 0;
+    while (index < position) {
+      var char = text.charAt(index);
+      var top = stack[stack.length - 1];
+      if (top.kind === "Quoted") {
+        if (char === "\\") { index += 2; continue; }
+        if (char === top.quote || char === "\n") stack.pop();
+        index += 1;
+        continue;
+      }
+      if (top.kind === "Text") {
+        if (char === "\\") { index += 2; continue; }
+        if (char === "`") stack.pop();
+        else if (char === "{") stack.push({ kind: "Interpolation", depth: 0 });
+        index += 1;
+        continue;
+      }
+      if (top.kind === "Long" || top.kind === "LongComment") {
+        if (text.startsWith(top.close, index)) { stack.pop(); index += top.close.length; continue; }
+        index += 1;
+        continue;
+      }
+      if (top.kind === "Comment") {
+        if (char === "\n") stack.pop();
+        index += 1;
+        continue;
+      }
+      if (text.startsWith("--", index)) {
+        var long_comment = /^\[(=*)\[/.exec(text.slice(index + 2, index + 24));
+        if (long_comment) {
+          stack.push({ kind: "LongComment", close: "]" + long_comment[1] + "]", start: index });
+          index += 2 + long_comment[0].length;
+        } else {
+          stack.push({ kind: "Comment", start: index });
+          index += 2;
+        }
+        continue;
+      }
+      if (char === "[") {
+        var long = /^\[(=*)\[/.exec(text.slice(index, index + 22));
+        if (long) {
+          stack.push({ kind: "Long", close: "]" + long[1] + "]", start: index });
+          index += long[0].length;
+          continue;
+        }
+      }
+      if (char === '"' || char === "'") stack.push({ kind: "Quoted", quote: char, start: index });
+      else if (char === "`") stack.push({ kind: "Text", start: index });
+      else if (top.kind === "Interpolation" && char === "{") top.depth += 1;
+      else if (top.kind === "Interpolation" && char === "}") {
+        if (top.depth === 0) stack.pop();
+        else top.depth -= 1;
+      }
+      index += 1;
+    }
+    var found = stack[stack.length - 1];
+    return found.kind === "LongComment" ? { kind: "Comment", start: found.start } : found;
+  }
+
+  var PLACE_NAMES = {
+    Text: "in <b>text</b>",
+    Interpolation: "in <b>{…} code</b>",
+    Code: "in <b>code</b>",
+    Quoted: "in a <b>plain string</b>",
+    Long: "in a <b>code block</b>",
+    Comment: "in a <b>comment</b>",
+  };
+
+  // Menu items for a context. A plain string can be turned into a backtick string first.
+  function items_for(context) {
+    if (context.kind === "Quoted") {
+      return [{ label: "Make `…`", action: make_backtick }].concat(INSERTS.filter(function (item) {
+        return item.where === "Text";
+      }).map(function (item) {
+        return { label: item.label, action: function () { make_backtick(); insert_item(item); } };
+      }));
+    }
+    var where = context.kind === "Text" ? "Text" : context.kind === "Interpolation" || context.kind === "Code" ? "Code" : null;
+    if (!where) return [];
+    return INSERTS.filter(function (item) { return item.where === where; });
+  }
+
+  // Positions ------------------------------------------------------------------------------------------------------
+
+  // The pixel offset of `position` in the text, measured the way the textarea lays it out.
+  function point_of(position) {
+    mirror.textContent = area.value.slice(0, position);
+    var marker = element("span", null, mirror);
+    marker.textContent = "\u200b";
+    var point = { top: marker.offsetTop, left: marker.offsetLeft };
+    mirror.textContent = "";
+    return point;
+  }
+
+  function offset_of_line(line) {
+    var lines = area.value.split("\n");
+    var offset = 0;
+    for (var index = 0; index < line - 1 && index < lines.length; index++) offset += lines[index].length + 1;
+    return offset;
+  }
+
+  function line_height() {
+    return parseFloat(getComputedStyle(sheet).getPropertyValue("--line")) || 22;
+  }
+
+  function scroll_to_offset(offset) {
+    var top = point_of(offset).top;
+    scroll.scrollTop = Math.max(0, top - scroll.clientHeight / 3);
+  }
+
+  function reveal_cursor() {
+    var top = point_of(area.selectionStart).top;
+    if (top < scroll.scrollTop || top + line_height() > scroll.scrollTop + scroll.clientHeight) {
+      scroll.scrollTop = Math.max(0, top - scroll.clientHeight / 3);
+    }
+  }
+
+  function go_to_line(line) {
+    var offset = offset_of_line(line);
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(offset, offset);
+    scroll_to_offset(offset);
+    after_cursor_move();
+  }
+
+  function mark_section() {
+    if (!section) return;
+    var top = point_of(offset_of_line(section.start)).top;
+    var bottom = point_of(offset_of_line(section.finish + 1)).top;
+    if (section.finish + 1 > area.value.split("\n").length) bottom = layer.offsetHeight;
+    band.style.top = top + "px";
+    band.style.height = Math.max(line_height(), bottom - top) + "px";
+  }
+
+  // The insert button sits under the cursor, below the handle Android draws there, or above it near the bottom.
+  function place_fab() {
+    if (!opened || document.activeElement !== area || !radial.hidden) {
+      fab.hidden = true;
+      return;
+    }
+    var point = point_of(area.selectionEnd);
+    var box = area.getBoundingClientRect();
+    var view_bottom = window.visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight;
+    var scroll_box = scroll.getBoundingClientRect();
+    var x = Math.min(Math.max(box.left + point.left, 30), innerWidth - 30);
+    var y = box.top + point.top + line_height() + 52;
+    if (y > Math.min(view_bottom, scroll_box.bottom) - 26) y = box.top + point.top - 30;
+    var visible = y > scroll_box.top && y < scroll_box.bottom;
+    fab.hidden = !visible || items_for(context_at(area.value, area.selectionStart)).length === 0;
+    fab.style.left = x + "px";
+    fab.style.top = y + "px";
+  }
+
+  function show_place() {
+    var context = context_at(area.value, area.selectionStart);
+    place_label.innerHTML = PLACE_NAMES[context.kind] || "";
+  }
+
+  function after_cursor_move() {
+    clearTimeout(caret_timer);
+    caret_timer = setTimeout(function () {
+      show_place();
+      place_fab();
+    }, 60);
+  }
+
+  // History --------------------------------------------------------------------------------------------------------
+
+  function snapshot() {
+    return { text: area.value, start: area.selectionStart, end: area.selectionEnd };
+  }
+
+  function history_key(file) {
+    return "chimera-editor:" + file;
+  }
+
+  function store_history() {
+    try {
+      var first = Math.max(0, at - STORED_HISTORY + 1);
+      sessionStorage.setItem(history_key(opened.file), JSON.stringify({
+        saved: opened.text,
+        history: history.slice(first, first + STORED_HISTORY),
+        at: at - first,
+      }));
+    } catch (error) {
+      // A full or disabled storage only loses the history across reloads.
+    }
+  }
+
+  function stored_history(file, text) {
+    try {
+      var stored = JSON.parse(sessionStorage.getItem(history_key(file)) || "null");
+      if (stored && stored.saved === text && stored.history.length > 0) return stored;
+    } catch (error) {
+      return null;
+    }
+    return null;
+  }
+
+  function record(typed) {
+    var now = Date.now();
+    var joins = typed && at > 0 && now - last_typed < JOIN_MS && history[at].typed;
+    last_typed = typed ? now : 0;
+    var state = snapshot();
+    state.typed = typed;
+    if (joins) {
+      history[at] = state;
+    } else {
+      history.splice(at + 1);
+      history.push(state);
+      if (history.length > MAX_HISTORY) history.shift();
+      at = history.length - 1;
+    }
+    sync_tools();
+  }
+
+  function restore(state) {
+    area.value = state.text;
+    area.setSelectionRange(state.start, state.end);
+    changed();
+    if (prose) render_prose();
+    else reveal_cursor();
+  }
+
+  function undo() {
+    if (at === 0) return;
+    at -= 1;
+    last_typed = 0;
+    restore(history[at]);
+    sync_tools();
+  }
+
+  function redo() {
+    if (at >= history.length - 1) return;
+    at += 1;
+    last_typed = 0;
+    restore(history[at]);
+    sync_tools();
+  }
+
+  // Rendering and checking -----------------------------------------------------------------------------------------
+
+  var errors = {};
+
+  function render_gutter() {
+    if (wrapping) return;
+    var count = area.value.split("\n").length;
+    var rows = [];
+    for (var line = 1; line <= count; line++) {
+      rows.push(errors[line] ? '<span class="chimera-edit-error">' + line + "</span>" : String(line));
+    }
+    gutter.innerHTML = rows.join("\n") + "\n";
+  }
+
+  function render_text() {
+    layer.innerHTML = escape(area.value) + "\n";
+    render_gutter();
+    mark_section();
+    clearTimeout(highlight_timer);
+    var text = area.value;
+    highlight_timer = setTimeout(function () {
+      fetch("/__chimera/highlight?file=" + encodeURIComponent(opened.file), { method: "POST", body: text })
+        .then(function (response) { return response.ok ? response.text() : null; })
+        .then(function (html) {
+          if (html !== null && opened && area.value === text) layer.innerHTML = html + "\n";
+        });
+    }, 120);
+  }
+
+  function changed() {
+    render_text();
+    clearTimeout(check_timer);
+    check_timer = setTimeout(check, 900);
+    clearTimeout(draft_timer);
+    draft_timer = setTimeout(build_draft, 1500);
+    sync_tools();
+    after_cursor_move();
+  }
+
+  // The preview pane shows unsaved text: after a pause in typing, the dev server builds the page with the draft in a
+  // copy of the site, and the preview reloads from that build where it was scrolled. One build runs at a time.
+  var draft_timer = null;
+  var draft_building = false;
+  var draft_again = false;
+  var draft_number = 0;
+  // The preview's scroll position to put back once a draft build loads, or nil to show the section.
+  var preview_keep_scroll = null;
+
+  // The page's path in the site, like `guide/index.html`.
+  function page_path() {
+    var path = decodeURIComponent(location.pathname).replace(/^\//, "");
+    return path === "" || path.endsWith("/") ? path + "index.html" : path;
+  }
+
+  function build_draft() {
+    if (!opened) return;
+    if (draft_building) {
+      draft_again = true;
+      return;
+    }
+    draft_building = true;
+    var file = opened.file;
+    fetch("/__chimera/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file: file, text: area.value, page: page_path() }),
+    })
+      .then(function (response) { return response.ok; })
+      .then(function (built) {
+        if (built && opened && opened.file === file) {
+          var page = preview.contentWindow;
+          preview_keep_scroll = page ? page.scrollY : null;
+          draft_number += 1;
+          preview.dataset.loaded = "draft";
+          preview.src = "/__chimera/draft" + location.pathname + "?draft=" + draft_number + "#chimera-preview";
+        }
+      })
+      .catch(function () {})
+      .then(function () {
+        draft_building = false;
+        if (draft_again) {
+          draft_again = false;
+          build_draft();
+        }
+      });
+  }
+
+  function show_problems(diagnostics) {
+    if (!Array.isArray(diagnostics)) diagnostics = [];
+    errors = {};
+    diagnostics.forEach(function (diagnostic) { errors[diagnostic.line] = true; });
+    render_gutter();
+    summary.textContent = diagnostics.length === 0 ? "✓ checked" : "⚠ " + diagnostics.length + " problem" + (diagnostics.length === 1 ? "" : "s");
+    summary.classList.toggle("chimera-edit-bad", diagnostics.length > 0);
+    list.replaceChildren();
+    if (diagnostics.length === 0) list.hidden = true;
+    diagnostics.forEach(function (diagnostic) {
+      var row = element("button", null, list);
+      row.type = "button";
+      element("span", "chimera-edit-kind", row).textContent = "line " + diagnostic.line + " " + diagnostic.kind;
+      row.appendChild(document.createTextNode(" " + diagnostic.message));
+      row.addEventListener("click", function () {
+        list.hidden = true;
+        go_to_line(diagnostic.line);
+      });
+    });
+  }
+
+  summary.addEventListener("click", function () {
+    if (list.children.length > 0) list.hidden = !list.hidden;
+  });
+
+  function check() {
+    if (!opened) return;
+    var number = ++check_number;
+    summary.textContent = "checking…";
+    fetch("/__chimera/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file: opened.file, text: area.value }),
+    })
+      .then(function (response) { return response.ok ? response.json() : response.text().then(function (text) { throw new Error(text); }); })
+      .then(function (diagnostics) { if (number === check_number) show_problems(diagnostics); })
+      .catch(function (error) { if (number === check_number) status(String(error.message || error)); });
+  }
+
+  // Editing commands -----------------------------------------------------------------------------------------------
+
+  function replace_range(start, end, text, cursor_start, cursor_end) {
+    area.setRangeText(text, start, end, "end");
+    if (cursor_start !== undefined) area.setSelectionRange(cursor_start, cursor_end === undefined ? cursor_start : cursor_end);
+    record(false);
+    changed();
+    reveal_cursor();
+  }
+
+  function line_indentation(position) {
+    var line_start = area.value.lastIndexOf("\n", position - 1) + 1;
+    return area.value.slice(line_start, position).match(/^\s*/)[0];
+  }
+
+  // Inserts a menu item's text, putting the selection (or the cursor) where its `$` is.
+  function insert_item(item) {
+    var start = area.selectionStart;
+    var end = area.selectionEnd;
+    var selected = area.value.slice(start, end);
+    var text = item.text.replace(/\n/g, "\n" + line_indentation(start));
+    var hole = text.indexOf("$");
+    var before = hole === -1 ? text : text.slice(0, hole);
+    var after = hole === -1 ? "" : text.slice(hole + 1);
+    var cursor = start + before.length;
+    replace_range(start, end, before + selected + after, cursor, cursor + selected.length);
+    area.focus({ preventScroll: true });
+  }
+
+  // Turns the plain string around the cursor into a backtick string, escaping what a backtick string treats specially.
+  function make_backtick() {
+    var context = context_at(area.value, area.selectionStart);
+    if (context.kind !== "Quoted") return;
+    var text = area.value;
+    var index = context.start + 1;
+    while (index < text.length) {
+      var char = text.charAt(index);
+      if (char === "\\") { index += 2; continue; }
+      if (char === context.quote || char === "\n") break;
+      index += 1;
+    }
+    if (text.charAt(index) !== context.quote) return status("This string doesn't close on its line.");
+    var inner = text.slice(context.start + 1, index).replace(/([`{])/g, "\\$1");
+    var cursor = area.selectionStart;
+    replace_range(context.start, index + 1, "`" + inner + "`", cursor, cursor);
+    area.focus({ preventScroll: true });
+  }
+
+  function selected_lines() {
+    var text = area.value;
+    var start = text.lastIndexOf("\n", area.selectionStart - 1) + 1;
+    var end_at = area.selectionEnd > area.selectionStart && text.charAt(area.selectionEnd - 1) === "\n"
+      ? area.selectionEnd - 1 : area.selectionEnd;
+    var end = text.indexOf("\n", end_at);
+    return { start: start, end: end === -1 ? text.length : end };
+  }
+
+  function change_lines(change) {
+    var range = selected_lines();
+    var lines = area.value.slice(range.start, range.end).split("\n");
+    var result = change(lines).join("\n");
+    replace_range(range.start, range.end, result, range.start, range.start + result.length);
+  }
+
+  function indent() {
+    if (area.selectionStart === area.selectionEnd) {
+      var cursor = area.selectionStart + INDENT.length;
+      return replace_range(area.selectionStart, area.selectionEnd, INDENT, cursor);
+    }
+    change_lines(function (lines) { return lines.map(function (line) { return line === "" ? line : INDENT + line; }); });
+  }
+
+  function outdent() {
+    change_lines(function (lines) { return lines.map(function (line) { return line.replace(/^ {1,4}/, ""); }); });
+  }
+
+  function toggle_comment() {
+    change_lines(function (lines) {
+      var written = lines.filter(function (line) { return line.trim() !== ""; });
+      var commented = written.length > 0 && written.every(function (line) { return /^\s*--/.test(line); });
+      return lines.map(function (line) {
+        if (line.trim() === "") return line;
+        return commented ? line.replace(/^(\s*)-- ?/, "$1") : line.replace(/^(\s*)/, "$1-- ");
+      });
+    });
+  }
+
+  function move_lines(direction) {
+    var text = area.value;
+    var range = selected_lines();
+    var block = text.slice(range.start, range.end);
+    var offset = area.selectionStart - range.start;
+    var length = area.selectionEnd - area.selectionStart;
+    if (direction < 0) {
+      if (range.start === 0) return;
+      var above = text.lastIndexOf("\n", range.start - 2) + 1;
+      var neighbor = text.slice(above, range.start - 1);
+      replace_range(above, range.end, block + "\n" + neighbor, above + offset, above + offset + length);
+    } else {
+      if (range.end >= text.length) return;
+      var below_end = text.indexOf("\n", range.end + 1);
+      if (below_end === -1) below_end = text.length;
+      var below = text.slice(range.end + 1, below_end);
+      var moved = range.start + below.length + 1;
+      replace_range(range.start, below_end, below + "\n" + block, moved + offset, moved + offset + length);
+    }
+  }
+
+  function new_line() {
+    var position = area.selectionStart;
+    var line_start = area.value.lastIndexOf("\n", position - 1) + 1;
+    var before = area.value.slice(line_start, position);
+    var opens = /(\bthen|\bdo|\belse|\brepeat|[({\[]|\bfunction\b.*\)|=)\s*$/.test(before.replace(/--.*$/, ""));
+    var text = "\n" + line_indentation(position) + (opens ? INDENT : "");
+    replace_range(position, area.selectionEnd, text, position + text.length);
+  }
+
+  // Radial menu ----------------------------------------------------------------------------------------------------
+
+  var radial_items = [];
+  var hot = -1;
+
+  function open_radial(x, y) {
+    var items = items_for(context_at(area.value, area.selectionStart));
+    if (items.length === 0) return;
+    radial.replaceChildren();
+    var radius = Math.max(92, items.length * 15);
+    // Items fan out above the finger first, since the keyboard is below it.
+    radial_items = items.map(function (item, index) {
+      var angle = -Math.PI / 2 + (index - (items.length - 1) / 2) * (2 * Math.PI / Math.max(items.length, 6));
+      var item_x = Math.min(Math.max(x + Math.cos(angle) * radius, 50), innerWidth - 50);
+      var item_y = Math.max(y + Math.sin(angle) * radius, 24);
+      var shown = element("div", null, radial);
+      shown.textContent = item.label;
+      shown.style.left = item_x + "px";
+      shown.style.top = item_y + "px";
+      shown.addEventListener("click", function () { choose(index); });
+      return { item: item, element: shown, x: item_x, y: item_y };
+    });
+    hot = -1;
+    radial.hidden = false;
+    fab.hidden = true;
+  }
+
+  function close_radial() {
+    radial.hidden = true;
+    radial_items = [];
+    hot = -1;
+    place_fab();
+  }
+
+  function nearest(x, y) {
+    var best = -1;
+    var best_distance = 60;
+    radial_items.forEach(function (entry, index) {
+      var distance = Math.hypot(entry.x - x, entry.y - y);
+      if (distance < best_distance) {
+        best = index;
+        best_distance = distance;
+      }
+    });
+    return best;
+  }
+
+  function highlight_hot(index) {
+    hot = index;
+    radial_items.forEach(function (entry, at_index) {
+      entry.element.classList.toggle("chimera-edit-hot", at_index === index);
+    });
+  }
+
+  function choose(index) {
+    var entry = radial_items[index];
+    close_radial();
+    if (!entry) return;
+    if (entry.item.action) entry.item.action();
+    else insert_item(entry.item);
+  }
+
+  var dragging = false;
+  fab.addEventListener("pointerdown", function (event) {
+    event.preventDefault();
+    dragging = true;
+    fab.setPointerCapture(event.pointerId);
+    open_radial(event.clientX, event.clientY);
+  });
+  fab.addEventListener("pointermove", function (event) {
+    if (dragging) highlight_hot(nearest(event.clientX, event.clientY));
+  });
+  fab.addEventListener("pointerup", function () {
+    if (!dragging) return;
+    dragging = false;
+    // Lifting on an item picks it. Lifting anywhere else leaves the menu open for a tap.
+    if (hot !== -1) choose(hot);
+  });
+  radial.addEventListener("pointerdown", function (event) {
+    if (event.target === radial) {
+      event.preventDefault();
+      close_radial();
+    }
+  });
+
+  // Find and replace -----------------------------------------------------------------------------------------------
+
+  var find_input = element("input", null, find_bar);
+  find_input.placeholder = "Find";
+  var replace_input = element("input", null, find_bar);
+  replace_input.placeholder = "Replace";
+  [find_input, replace_input].forEach(function (input) {
+    input.spellcheck = false;
+    input.setAttribute("autocapitalize", "off");
+  });
+
+  function find(direction) {
+    var needle = find_input.value;
+    if (needle === "") return;
+    var text = area.value;
+    var found = direction < 0
+      ? text.lastIndexOf(needle, area.selectionStart - 1)
+      : text.indexOf(needle, area.selectionEnd);
+    if (found === -1) found = direction < 0 ? text.lastIndexOf(needle) : text.indexOf(needle);
+    if (found === -1) return status("No matches for " + needle);
+    status("");
+    area.setSelectionRange(found, found + needle.length);
+    scroll_to_offset(found);
+  }
+
+  function replace_one() {
+    var needle = find_input.value;
+    if (needle !== "" && area.value.slice(area.selectionStart, area.selectionEnd) === needle) {
+      var start = area.selectionStart;
+      replace_range(start, area.selectionEnd, replace_input.value, start + replace_input.value.length);
+    }
+    find(1);
+  }
+
+  function replace_all() {
+    var needle = find_input.value;
+    if (needle === "") return;
+    var count = area.value.split(needle).length - 1;
+    if (count === 0) return status("No matches for " + needle);
+    replace_range(0, area.value.length, area.value.split(needle).join(replace_input.value), 0);
+    status("Replaced " + count);
+  }
+
+  button(find_bar, "↑", function () { find(-1); }, null, "Previous match");
+  button(find_bar, "↓", function () { find(1); }, null, "Next match");
+  button(find_bar, "Swap", replace_one, null, "Replace this match");
+  button(find_bar, "All", replace_all, null, "Replace every match");
+  find_input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      find(event.shiftKey ? -1 : 1);
+    }
+  });
+
+  function toggle_find() {
+    find_bar.hidden = !find_bar.hidden;
+    find_button.setAttribute("aria-pressed", String(!find_bar.hidden));
+    if (!find_bar.hidden) {
+      var selected = area.value.slice(area.selectionStart, area.selectionEnd);
+      if (selected !== "" && selected.indexOf("\n") === -1) find_input.value = selected;
+      find_input.focus();
+    }
+  }
+
+  // Text tab -------------------------------------------------------------------------------------------------------
+
+  // The Text tab shows the section's strings the way the page reads them: paragraphs, headings and list items with
+  // `{Code(...)}`, `{Emphasis(...)}` and `{Strong(...)}` drawn as inline code, italics and bold you can type into.
+  // Anything else in a `{...}`, like a link, is a locked chip that the Code tab edits. Each edit is written back into
+  // the file as you type: a backtick string is rewrapped into `\z` lines at WRAP_COLUMNS, and a plain string stays on
+  // one line.
+  var WRAP_COLUMNS = 120;
+  var prose = true;
+  var prose_blocks = [];
+  var prose_focus = null;
+  var prose_timer = null;
+
+  var prose_box = element("div", "chimera-edit-prose", scroll);
+  prose_box.hidden = true;
+
+  // The element each simple call is drawn as.
+  var STYLES = { Code: "code", Emphasis: "em", Strong: "strong" };
+
+  // The string literals in `text` that start between `from` and `to` and aren't inside another string's
+  // interpolation: backtick strings, and plain strings with a space in them, which hold prose rather than names.
+  // With `every`, plain strings without a space and style values count too.
+  function literals_in(text, from, to, every) {
+    var found = [];
+    var stack = [{ kind: "Code" }];
+    var index = 0;
+    while (index < text.length) {
+      var char = text.charAt(index);
+      var top = stack[stack.length - 1];
+      if (index >= to && stack.length === 1) break;
+      if (top.kind === "Quoted") {
+        if (char === "\\") { index += 2; continue; }
+        if (char === top.quote || char === "\n") {
+          stack.pop();
+          if (top.record && char === top.quote) found.push({ kind: "Quoted", quote: top.quote, start: top.start, end: index });
+        }
+        index += 1;
+        continue;
+      }
+      if (top.kind === "Text") {
+        if (char === "\\") { index += 2; continue; }
+        if (char === "`") {
+          stack.pop();
+          if (top.record) found.push({ kind: "Text", start: top.start, end: index });
+        } else if (char === "{") stack.push({ kind: "Interpolation", depth: 0 });
+        index += 1;
+        continue;
+      }
+      if (top.kind === "Long") {
+        if (text.startsWith(top.close, index)) {
+          stack.pop();
+          var close_end = index + top.close.length - 1;
+          if (top.record) found.push({ kind: "Long", start: top.start, end: close_end, open: top.open, close: top.close });
+          index += top.close.length;
+          continue;
+        }
+        index += 1;
+        continue;
+      }
+      if (top.kind === "Comment") {
+        if (char === "\n") stack.pop();
+        index += 1;
+        continue;
+      }
+      if (text.startsWith("--", index)) {
+        var long_comment = /^\[(=*)\[/.exec(text.slice(index + 2, index + 24));
+        if (long_comment) {
+          stack.push({ kind: "Long", close: "]" + long_comment[1] + "]" });
+          index += 2 + long_comment[0].length;
+        } else {
+          stack.push({ kind: "Comment" });
+          index += 2;
+        }
+        continue;
+      }
+      if (char === "[") {
+        var long = /^\[(=*)\[/.exec(text.slice(index, index + 22));
+        if (long) {
+          var long_outside = stack.length === 1 && index >= from && index < to;
+          stack.push({ kind: "Long", open: long[0], close: "]" + long[1] + "]", start: index, record: long_outside });
+          index += long[0].length;
+          continue;
+        }
+      }
+      var outside = stack.length === 1 && index >= from && index < to;
+      if (char === '"' || char === "'") stack.push({ kind: "Quoted", quote: char, start: index, record: outside });
+      else if (char === "`") stack.push({ kind: "Text", start: index, record: outside });
+      else if (top.kind === "Interpolation" && char === "{") top.depth += 1;
+      else if (top.kind === "Interpolation" && char === "}") {
+        if (top.depth === 0) stack.pop();
+        else top.depth -= 1;
+      }
+      index += 1;
+    }
+    // A heading's text counts even when it's one word. A style's value, like `margin = "1.5rem auto"`, isn't text.
+    if (every) return found;
+    var STYLE_FIELD = /\b(margin|padding|width|height|max_width|min_width|max_height|min_height|gap|inset|top|left|right|bottom|color|background\w*|font\w*|border\w*|outline\w*|display|position|flex\w*|grid\w*|align\w*|justify\w*|text_\w+|line_height|letter_spacing|opacity|transform|filter|transition|box_shadow|overflow\w*|cursor|z_index)\s*=\s*$/;
+    return found.filter(function (literal) {
+      if (literal.kind === "Long") return true;
+      if (STYLE_FIELD.test(text.slice(Math.max(0, literal.start - 40), literal.start))) return false;
+      if (literal.kind === "Text" || text.slice(literal.start + 1, literal.end).indexOf(" ") !== -1) return true;
+      return /\b(h[1-6]|Heading\w*)\(\s*$/.test(text.slice(Math.max(0, literal.start - 24), literal.start));
+    });
+  }
+
+  function column_of(offset) {
+    return offset - (area.value.lastIndexOf("\n", offset - 1) + 1);
+  }
+
+  // What a string literal says, as prose: a backtick string's `\z` line breaks joined.
+  function prose_of(block) {
+    var raw = area.value.slice(block.start + 1, block.end);
+    return block.kind === "Text" ? raw.replace(/\\z[ \t\r\n]*/g, "") : raw;
+  }
+
+  // The indentation a backtick string's continued lines use: what its second line has, or one level past its first.
+  function continuation_of(block) {
+    var raw = area.value.slice(block.start + 1, block.end);
+    var second = /\\z\n([ \t]*)/.exec(raw);
+    if (second) return second[1];
+    return line_indentation(block.start) + INDENT;
+  }
+
+  // Splits prose into words at spaces that aren't inside an interpolation, each word keeping the space after it.
+  function words_of(text) {
+    var words = [];
+    var depth = 0;
+    var word_start = 0;
+    for (var index = 0; index < text.length; index++) {
+      var char = text.charAt(index);
+      if (char === "\\") { index += 1; continue; }
+      if (char === "{") depth += 1;
+      else if (char === "}") depth = Math.max(0, depth - 1);
+      else if (char === " " && depth === 0) {
+        words.push(text.slice(word_start, index + 1));
+        word_start = index + 1;
+      }
+    }
+    if (word_start < text.length) words.push(text.slice(word_start));
+    return words;
+  }
+
+  // The literal for edited prose. A backtick string wraps into `\z` lines that fit WRAP_COLUMNS.
+  function literal_for(block, text) {
+    if (block.kind === "Quoted") {
+      var quote = block.quote;
+      return quote + text.replace(/\n/g, " ").split(quote).join("\\" + quote) + quote;
+    }
+    return wrapped_literal(text, column_of(block.start) + 1, continuation_of(block));
+  }
+
+  // A backtick string of `text` wrapped into `\z` lines that fit WRAP_COLUMNS. Its first line starts at `column` and
+  // the rest at `indentation`.
+  function wrapped_literal(text, column, indentation) {
+    var lines = [];
+    var line = "";
+    words_of(text.replace(/\n/g, " ")).forEach(function (word) {
+      // " \z" closes a full line: the space is the word's own, so only "\z" is added.
+      if (line !== "" && column + line.length + word.trimEnd().length + 2 > WRAP_COLUMNS && /\s$/.test(line)) {
+        lines.push(line + "\\z");
+        line = "";
+        column = indentation.length;
+      }
+      line += word;
+    });
+    lines.push(line);
+    return "`" + lines.join("\n" + indentation) + "`";
+  }
+
+
+
+  // Splits a backtick string's text into plain text and `{...}` interpolations.
+  function segments_of(text) {
+    var parts = [];
+    var start = 0;
+    var index = 0;
+    while (index < text.length) {
+      var char = text.charAt(index);
+      if (char === "\\") { index += 2; continue; }
+      if (char !== "{") { index += 1; continue; }
+      var depth = 0;
+      var quote = null;
+      var end = index;
+      for (; end < text.length; end++) {
+        var inner = text.charAt(end);
+        if (quote) {
+          if (inner === "\\") end += 1;
+          else if (inner === quote) quote = null;
+          continue;
+        }
+        if (inner === '"' || inner === "'" || inner === "`") quote = inner;
+        else if (inner === "{") depth += 1;
+        else if (inner === "}" && --depth === 0) break;
+      }
+      if (index > start) parts.push({ text: text.slice(start, index) });
+      parts.push({ source: text.slice(index + 1, end) });
+      index = end + 1;
+      start = index;
+    }
+    if (start < text.length) parts.push({ text: text.slice(start) });
+    return parts;
+  }
+
+  // A string's source text as the reader sees it, and back. Only the escapes the string's quotes need change.
+  function shown_from(raw, block) {
+    return block.kind === "Text" ? raw.replace(/\\([{}`])/g, "$1") : raw.split("\\" + block.quote).join(block.quote);
+  }
+
+  function source_from(shown, block) {
+    return block.kind === "Text" ? shown.replace(/[{}`]/g, "\\$&") : shown.split(block.quote).join("\\" + block.quote);
+  }
+
+  // `Code("x")`, `Emphasis("x")` or `Strong("x")` with one plain string, which the Text tab can draw and edit.
+  function simple_call(source) {
+    // Arguments after the text, like the language in `Code("x", "plaintext")`, are kept as written.
+    var match = /^\s*(Code|Emphasis|Strong)\("((?:[^"\\]|\\.)*)"((?:\s*,\s*"(?:[^"\\]|\\.)*")*)\)\s*$/.exec(source);
+    return match ? { name: match[1], text: match[2].replace(/\\(["\\])/g, "$1"), rest: match[3] } : null;
+  }
+
+  // What a locked chip shows: a link's text, or the code itself.
+  function chip_label(source) {
+    var strings = source.match(/"((?:[^"\\]|\\.)*)"/g) || [];
+    if (/^\s*Link\(/.test(source) && strings[0]) return strings[0].slice(1, -1);
+    if (/^\s*PageLink\(/.test(source)) {
+      if (strings[1] || strings[0]) return (strings[1] || strings[0]).replace(/^"|"$/g, "");
+      var page = /^\s*PageLink\(\s*([\w.]+)/.exec(source);
+      if (page) return "→ " + page[1];
+    }
+    return "{" + source + "}";
+  }
+
+  function draw_inline(parent, segment) {
+    var call = simple_call(segment.source);
+    if (call) {
+      var styled = element(STYLES[call.name], "chimera-edit-inline", parent);
+      styled.dataset.call = call.name;
+      if (call.rest) styled.dataset.rest = call.rest;
+      styled.textContent = call.text;
+      return;
+    }
+    var chip = element("span", "chimera-edit-chip", parent);
+    chip.contentEditable = "false";
+    chip.dataset.source = segment.source;
+    chip.textContent = chip_label(segment.source);
+    chip.title = "{" + segment.source + "}: edit this in the Code tab";
+  }
+
+  // The source text of a drawn string, read back from what's on screen.
+  function serialize(node, block) {
+    var out = "";
+    node.childNodes.forEach(function (child) {
+      if (child.nodeType === 3) {
+        out += source_from(child.nodeValue.replace(/\u00a0/g, " ").replace(/\u200b/g, ""), block);
+      } else if (child.dataset && child.dataset.source !== undefined) {
+        out += "{" + child.dataset.source + "}";
+      } else if (child.dataset && child.dataset.call) {
+        var inner = child.textContent.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
+        var rest = child.dataset.rest || "";
+        if (inner !== "") out += "{" + child.dataset.call + '("' + inner.replace(/[\\"]/g, "\\$&") + '"' + rest + ")}";
+      } else if (child.nodeName === "BR") {
+        out += " ";
+      } else {
+        out += serialize(child, block);
+      }
+    });
+    return out;
+  }
+
+  // Where each name the Text tab can add comes from in chimera, for the file's `require("@chimera")` destructuring.
+  var CHIMERA_GROUPS = {
+    Code: "components",
+    CodeBlock: "components",
+    Emphasis: "elements",
+    Strong: "elements",
+    Link: "elements",
+    Paragraph: "elements",
+    ListItem: "elements",
+    UnorderedList: "elements",
+    OrderedList: "elements",
+    PageLink: "site",
+  };
+
+  // Where the `{` that opens at `open` closes.
+  function matching_brace(text, open) {
+    var depth = 0;
+    for (var index = open; index < text.length; index++) {
+      var char = text.charAt(index);
+      if (char === "{") depth += 1;
+      else if (char === "}" && --depth === 0) return index;
+    }
+    return -1;
+  }
+
+  // `text` with `name` added to the `.{ ... }` destructuring group that opens at `open`, one per line or all on one
+  // line like the group already is.
+  function add_to_group(text, open, name) {
+    var close = matching_brace(text, open);
+    if (close === -1) return text;
+    var inside = text.slice(open + 1, close);
+    if (inside.indexOf("\n") !== -1) {
+      var close_line = text.lastIndexOf("\n", close - 1) + 1;
+      var item_line = /\n([ \t]+)\S[^\n]*\s*$/.exec(inside);
+      var indentation = item_line ? item_line[1] : INDENT;
+      return text.slice(0, close_line) + indentation + name + ",\n" + text.slice(close_line);
+    }
+    var end = open + 1 + inside.replace(/\s+$/, "").length;
+    var separator = inside.trim() === "" ? " " : ", ";
+    return text.slice(0, end) + separator + name + text.slice(end);
+  }
+
+  // `text` without the names from CHIMERA_GROUPS that its `require("@chimera")` destructures but nothing uses anymore,
+  // like `ListItem` after the last list was deleted.
+  function without_unused_imports(text) {
+    var require_end = text.indexOf('} = require("@chimera")');
+    if (require_end === -1) return text;
+    var imports_start = text.lastIndexOf("\nconst ", require_end) + 1;
+    var imports = text.slice(imports_start, require_end);
+    var body = text.slice(require_end);
+    Object.keys(CHIMERA_GROUPS).forEach(function (name) {
+      var listed = new RegExp("\\b" + name + "\\b").test(imports);
+      if (!listed || new RegExp("\\b" + name + "\\b").test(body)) return;
+      imports = imports
+        .replace(new RegExp("\\n[ \\t]*" + name + ",[ \\t]*(?=\\n)"), "")
+        .replace(new RegExp(",\\s*" + name + "\\b(?!\\s*\\.)"), "")
+        .replace(new RegExp("\\b" + name + "\\s*,\\s*"), "");
+    });
+    return text.slice(0, imports_start) + imports + text.slice(require_end);
+  }
+
+  // `text` with every chimera name it calls destructured from `require("@chimera")`, and every heading function it
+  // calls destructured from `Heading`, so an edit that adds a call doesn't leave it undefined. Names it no longer
+  // uses are dropped.
+  function with_imports(text) {
+    text = without_unused_imports(text);
+    var require_end = text.indexOf('} = require("@chimera")');
+    if (require_end !== -1) {
+      var imports_start = text.lastIndexOf("\nconst ", require_end) + 1;
+      Object.keys(CHIMERA_GROUPS).forEach(function (name) {
+        var imports = text.slice(imports_start, text.indexOf('} = require("@chimera")'));
+        var body = text.slice(text.indexOf('} = require("@chimera")'));
+        if (!new RegExp("\\b" + name + "\\(").test(body) || new RegExp("\\b" + name + "\\b").test(imports)) return;
+        var group = new RegExp("\\b" + CHIMERA_GROUPS[name] + "\\s*(as\\s*)?\\.\\{").exec(imports);
+        if (group) {
+          text = add_to_group(text, imports_start + group.index + group[0].length - 1, name);
+        } else {
+          var line = text.lastIndexOf("\n", text.indexOf('} = require("@chimera")') - 1) + 1;
+          text = text.slice(0, line) + INDENT + CHIMERA_GROUPS[name] + ".{ " + name + " },\n" + text.slice(line);
+        }
+      });
+    }
+    // A file calling h1..h6 with nothing destructured from Heading gets `Heading` imported and the line that does.
+    var uses_heading = /(^|[^\w.:])h[1-6]\(/m.test(text.slice(Math.max(0, text.indexOf('} = require("@chimera")'))));
+    if (uses_heading && !/\.\{[^}\n]*\}\s*=\s*Heading\b/.test(text) && text.indexOf('} = require("@chimera")') !== -1) {
+      var imports_from = text.lastIndexOf("\nconst ", text.indexOf('} = require("@chimera")')) + 1;
+      var imports_text = text.slice(imports_from, text.indexOf('} = require("@chimera")'));
+      if (!/\bHeading\b/.test(imports_text)) {
+        var elements_group = /\belements\s*(as\s*)?\.\{/.exec(imports_text);
+        if (elements_group) text = add_to_group(text, imports_from + elements_group.index + elements_group[0].length - 1, "Heading");
+      }
+      var require_line_end = text.indexOf("\n", text.indexOf('} = require("@chimera")'));
+      text = text.slice(0, require_line_end + 1) + "const .{ } = Heading\n" + text.slice(require_line_end + 1);
+    }
+    var heading = /\.\{[^}\n]*\}\s*=\s*Heading\b/.exec(text);
+    if (heading) {
+      ["h1", "h2", "h3", "h4", "h5", "h6"].forEach(function (name) {
+        var current = /\.\{([^}\n]*)\}\s*=\s*Heading\b/.exec(text);
+        var listed = new RegExp("\\b" + name + "\\b").test(current[1]);
+        if (!listed && new RegExp("\\b" + name + "\\(").test(text.slice(current.index + current[0].length))) {
+          text = add_to_group(text, current.index + 1, name);
+        }
+      });
+    }
+    return text;
+  }
+
+  // Adds imports the file's text now needs. When that changes the file, the Text tab is redrawn so every block's
+  // position is right again, with the cursor back in block `index`.
+  function import_used_names(index) {
+    var updated = with_imports(area.value);
+    if (updated === area.value) return;
+    var added_lines = updated.split("\n").length - area.value.split("\n").length;
+    area.value = updated;
+    if (section) {
+      section.start += added_lines;
+      section.finish += added_lines;
+    }
+    record(false);
+    changed();
+    if (!prose) return;
+    render_prose();
+    var block = prose_blocks[index];
+    if (block) {
+      prose_focus = index;
+      block.box.focus();
+    }
+  }
+
+  // Writes block `index`'s text back into the file and moves the blocks after it.
+  function commit_block(index) {
+    var block = prose_blocks[index];
+    if (!block) return;
+    if (block.kind === "Long") return commit_code(index);
+    var source = serialize(block.box, block);
+    // Text that didn't change keeps its source as written, wrapping included.
+    if (source === block.shown_source && block.kind === block.shown_kind) return;
+    block.shown_source = source;
+    block.shown_kind = block.kind;
+    var literal = block.kind === "Text" ? literal_for(block, source) : block.quote + source + block.quote;
+    if (replace_literal(index, literal)) import_used_names(index);
+  }
+
+  // Puts `literal` in place of block `index`'s string, moves the later blocks along, and records the change. Returns
+  // whether anything changed.
+  function replace_literal(index, literal) {
+    var block = prose_blocks[index];
+    var old_literal = area.value.slice(block.start, block.end + 1);
+    if (old_literal === literal) return false;
+    // A block whose position went stale would write over the code around its string and break the file. The Text
+    // tab is redrawn from the file instead, which loses the edit that hasn't been written yet.
+    var in_place = literals_in(area.value, block.start, block.start + 1, true).some(function (found) {
+      return found.start === block.start && found.end === block.end;
+    });
+    if (!in_place) {
+      render_prose();
+      status("The Text tab lost track of this string, so it was redrawn from the file. Type your last change again.");
+      return false;
+    }
+    area.value = area.value.slice(0, block.start) + literal + area.value.slice(block.end + 1);
+    var delta = literal.length - old_literal.length;
+    block.end = block.start + literal.length - 1;
+    var shifted_groups = [];
+    for (var after = index + 1; after < prose_blocks.length; after++) {
+      prose_blocks[after].start += delta;
+      prose_blocks[after].end += delta;
+      // A paragraph's call name moves too, once for all of its strings.
+      var later_group = prose_blocks[after].group;
+      if (later_group && later_group.start !== null && later_group.start > block.start && shifted_groups.indexOf(later_group) === -1) {
+        later_group.start += delta;
+        shifted_groups.push(later_group);
+      }
+    }
+    if (section) section.finish += literal.split("\n").length - old_literal.split("\n").length;
+    area.setSelectionRange(block.end, block.end);
+    record(true);
+    changed();
+    return true;
+  }
+
+  // A code example's text as the Text tab shows it: the long string's lines without their shared indentation, and
+  // the parts that go back around them on a save. The opening line break and the closing line's indentation are
+  // kept as written.
+  function code_of(block) {
+    var inner = area.value.slice(block.start + block.open.length, block.end - block.close.length + 1);
+    var lead = /^[ \t]*\r?\n/.exec(inner);
+    var lead_text = lead ? lead[0] : "";
+    var body = inner.slice(lead_text.length);
+    var tail = /\r?\n[ \t]*$/.exec(body);
+    var tail_text = tail ? tail[0] : "";
+    if (tail) body = body.slice(0, body.length - tail_text.length);
+    var lines = body.split("\n");
+    var indent = null;
+    lines.forEach(function (line) {
+      if (line.trim() === "") return;
+      var own = /^[ \t]*/.exec(line)[0];
+      if (indent === null || own.length < indent.length) indent = own;
+    });
+    // An empty example's code goes one level past its closing bracket's line.
+    if (indent === null) indent = tail_text.replace(/^\r?\n/, "") + INDENT;
+    return {
+      lead: lead_text,
+      tail: tail_text,
+      indent: indent,
+      shown: lines.map(function (line) { return line.slice(Math.min(indent.length, /^[ \t]*/.exec(line)[0].length)); }).join("\n"),
+    };
+  }
+
+  // The text in a code box, with the line breaks a browser may draw as elements.
+  function code_text(node) {
+    var out = "";
+    node.childNodes.forEach(function (child) {
+      if (child.nodeType === 3) out += child.nodeValue;
+      else if (child.nodeName === "BR") out += "\n";
+      else if (child.nodeName === "DIV" || child.nodeName === "P") out += (out === "" || out.endsWith("\n") ? "" : "\n") + code_text(child);
+      else out += code_text(child);
+    });
+    return out;
+  }
+
+  // Writes a code box back into its long string, reindented the way the example was.
+  function commit_code(index) {
+    var block = prose_blocks[index];
+    if (!block || block.kind !== "Long") return;
+    var shown = code_text(block.box).replace(/ /g, " ").replace(/\n$/, "");
+    if (shown === block.shown_source) return;
+    block.shown_source = shown;
+    var parts = block.code;
+    var body = shown.split("\n").map(function (line) { return line === "" ? "" : parts.indent + line; }).join("\n");
+    replace_literal(index, block.open + parts.lead + body + parts.tail + block.close);
+  }
+
+  // How a string's block looks, from the call or field it belongs to.
+  function block_style(owner) {
+    if (/^h[1-6]$|Heading/.test(owner)) return "chimera-edit-heading";
+    if (/ListItem/.test(owner)) return "chimera-edit-item";
+    if (/^(summary|describe|name|signature)$/.test(owner)) return "chimera-edit-note";
+    return "chimera-edit-para";
+  }
+
+  // The depth-0 pieces of `code`, split at commas outside brackets and strings, or nil when its brackets don't balance.
+  function depth_zero_pieces(code) {
+    var pieces = [];
+    var depth = 0;
+    var quote = null;
+    var start = 0;
+    for (var index = 0; index < code.length; index++) {
+      var char = code.charAt(index);
+      if (quote) {
+        if (char === "\\") index += 1;
+        else if (char === quote) quote = null;
+        continue;
+      }
+      if (char === '"' || char === "'" || char === "`") quote = char;
+      else if (char === "(" || char === "{" || char === "[") depth += 1;
+      else if (char === ")" || char === "}" || char === "]") {
+        depth -= 1;
+        if (depth < 0) return null;
+      } else if (char === "," && depth === 0) {
+        pieces.push(code.slice(start, index));
+        start = index + 1;
+      }
+    }
+    if (depth !== 0) return null;
+    pieces.push(code.slice(start));
+    return pieces;
+  }
+
+  // Whether the code between two strings keeps them in one list: its brackets balance and none of it sets a field.
+  function same_list(gap) {
+    var pieces = depth_zero_pieces(gap);
+    if (!pieces) return false;
+    return pieces.every(function (piece) { return !/^\s*[A-Za-z_]\w*\s*=(?!=)/.test(piece); });
+  }
+
+  // Where the innermost bracket still open at the end of `code` opens, or -1. Strings are skipped.
+  function last_opener(code) {
+    var openers = [];
+    var quote = null;
+    for (var index = 0; index < code.length; index++) {
+      var char = code.charAt(index);
+      if (quote) {
+        if (char === "\\") index += 1;
+        else if (char === quote) quote = null;
+        continue;
+      }
+      if (char === '"' || char === "'" || char === "`") quote = char;
+      else if (char === "(" || char === "{" || char === "[") openers.push(index);
+      else if (char === ")" || char === "}" || char === "]") openers.pop();
+    }
+    return openers.length > 0 ? openers[openers.length - 1] : -1;
+  }
+
+  // Where the bracket that `code` is inside closes, or -1. Strings are skipped.
+  function first_closer(code) {
+    var depth = 0;
+    var quote = null;
+    for (var index = 0; index < code.length; index++) {
+      var char = code.charAt(index);
+      if (quote) {
+        if (char === "\\") index += 1;
+        else if (char === quote) quote = null;
+        continue;
+      }
+      if (char === '"' || char === "'" || char === "`") quote = char;
+      else if (char === "(" || char === "{" || char === "[") depth += 1;
+      else if ((char === ")" || char === "}" || char === "]") && --depth < 0) return index;
+    }
+    return -1;
+  }
+
+  // The calls and values between two strings of one list, without the commas.
+  function list_items(gap) {
+    return depth_zero_pieces(gap)
+      .map(function (piece) { return piece.trim(); })
+      .filter(function (piece) { return piece !== ""; });
+  }
+
+  // Puts `text` at the cursor in `box`, replacing the selection, as if it was typed.
+  function insert_at_cursor(box, text) {
+    var selection = window.getSelection();
+    if (!selection || !selection.rangeCount || !box.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
+    var range = selection.getRangeAt(0);
+    range.deleteContents();
+    var typed = document.createTextNode(text);
+    range.insertNode(typed);
+    range.setStartAfter(typed);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  // The cursor's position in `box` as a count of the characters before it.
+  function caret_offset(box) {
+    var selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return -1;
+    var cursor = selection.getRangeAt(0);
+    if (!box.contains(cursor.endContainer)) return -1;
+    var before = document.createRange();
+    before.selectNodeContents(box);
+    before.setEnd(cursor.endContainer, cursor.endOffset);
+    return before.toString().replace(/​/g, "").length;
+  }
+
+  // Moves the cursor out of the inline code, bold or italic it's at the end of (or the start, going left) and returns
+  // whether it did. With no text past that edge, a zero-width space gives the cursor a place outside, and saving drops
+  // it.
+  function step_out(box, forward) {
+    var selection = window.getSelection();
+    if (!selection.rangeCount || !selection.isCollapsed) return false;
+    var styled = selection.focusNode;
+    while (styled && styled !== box && !(styled.dataset && styled.dataset.call)) styled = styled.parentNode;
+    if (!styled || styled === box) return false;
+
+    var rest = document.createRange();
+    rest.selectNodeContents(styled);
+    if (forward) rest.setStart(selection.focusNode, selection.focusOffset);
+    else rest.setEnd(selection.focusNode, selection.focusOffset);
+    if (rest.toString().replace(/​/g, "") !== "") return false;
+
+    var outside = forward ? styled.nextSibling : styled.previousSibling;
+    if (!outside || outside.nodeType !== 3) {
+      outside = document.createTextNode("");
+      styled.parentNode.insertBefore(outside, forward ? styled.nextSibling : styled);
+    }
+    if (forward && outside.nodeValue.charAt(0) !== "​") outside.nodeValue = "​" + outside.nodeValue;
+    if (!forward && outside.nodeValue.slice(-1) !== "​") outside.nodeValue += "​";
+    var place = document.createRange();
+    place.setStart(outside, forward ? 1 : outside.nodeValue.length - 1);
+    place.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(place);
+    return true;
+  }
+
+  function shown_length(box) {
+    return box.textContent.replace(/​/g, "").length;
+  }
+
+  // Puts the cursor `offset` characters into `box`, or at its end.
+  function place_caret(box, offset) {
+    var walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    var range = document.createRange();
+    var left = offset;
+    var node = walker.nextNode();
+    while (node) {
+      var length = node.nodeValue.replace(/​/g, "").length;
+      if (left <= length) {
+        range.setStart(node, Math.min(left, node.nodeValue.length));
+        break;
+      }
+      left -= length;
+      node = walker.nextNode();
+    }
+    if (!node) {
+      range.selectNodeContents(box);
+      range.collapse(false);
+    }
+    range.collapse(true);
+    var selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  // Moves the cursor into block `index`, at its start or its end.
+  function focus_block(index, at_end) {
+    var block = prose_blocks[index];
+    if (!block) return false;
+    prose_focus = index;
+    block.box.focus();
+    place_caret(block.box, at_end ? shown_length(block.box) : 0);
+    return true;
+  }
+
+  // Whether the cursor is on the first (or last) line of `box`, for arrow keys that leave the block.
+  function on_edge_line(box, last) {
+    var selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return false;
+    var cursor = selection.getRangeAt(0).cloneRange();
+    cursor.collapse(true);
+    var rect = cursor.getClientRects()[0];
+    if (!rect) return true;
+    var box_rect = box.getBoundingClientRect();
+    var line = parseFloat(getComputedStyle(box).lineHeight) || 24;
+    return last ? box_rect.bottom - rect.bottom < line * 0.8 : rect.top - box_rect.top < line * 0.8;
+  }
+
+  // Joins block `index` onto the end of the block before it, like Backspace at the start of a paragraph, and leaves
+  // the cursor at the join. Strings of one list (a paragraph broken up by links) don't join. Returns whether it did.
+  function merge_into_previous(index) {
+    var block = prose_blocks[index];
+    var previous = prose_blocks[index - 1];
+    if (!block || !previous || previous.group === block.group) return false;
+    if (block.kind === "Long" || previous.kind === "Long") return false;
+    if (!block_item(block) || !block_item(previous)) return false;
+    clearTimeout(prose_timer);
+    var join = shown_length(previous.box);
+    if (block.kind === "Text") previous.kind = "Text";
+    while (block.box.firstChild) previous.box.appendChild(block.box.firstChild);
+    // The block's string goes only once its text is part of the block before it in the file.
+    var merged = serialize(previous.box, previous);
+    commit_block(index - 1);
+    var landed = prose_blocks[index - 1];
+    if (!landed || prose_of(landed) !== merged) return true;
+    delete_block(index);
+    focus_block(index - 1, false);
+    place_caret(prose_blocks[index - 1].box, join);
+    return true;
+  }
+
+  // The prose of every string in `text` with its spacing, line breaks and escapes left out. Splitting, joining and
+  // removing empty blocks never change it, so a change means an editor bug was about to lose text.
+  function prose_letters(text) {
+    return literals_in(text, 0, text.length, true).filter(function (literal) { return literal.kind !== "Long"; })
+      .map(function (literal) { return text.slice(literal.start + 1, literal.end); })
+      .join("")
+      .replace(/\\z/g, "")
+      .replace(/[\s\\]/g, "");
+  }
+
+  // Runs `action`, an edit that only moves text between blocks, and undoes it when the file's prose changed. Returns
+  // what `action` returns, or true when it was undone so the key that started it does nothing else.
+  function keeping_text(action) {
+    // Text typed just before the edit is written first, so it doesn't count as a change.
+    clearTimeout(prose_timer);
+    if (prose_blocks[prose_focus] && prose_blocks[prose_focus].box && prose_blocks[prose_focus].box.isConnected) {
+      commit_block(prose_focus);
+    }
+    var before = area.value;
+    var letters = prose_letters(before);
+    var section_before = section ? { start: section.start, finish: section.finish } : null;
+    var result = action();
+    if (area.value === before || prose_letters(area.value) === letters) return result;
+    clearTimeout(prose_timer);
+    area.value = before;
+    if (section && section_before) {
+      section.start = section_before.start;
+      section.finish = section_before.finish;
+    }
+    record(false);
+    changed();
+    render_prose();
+    status("That edit would have lost text, so it was undone. This is a bug in the editor.");
+    return true;
+  }
+
+  // The edits that move text between blocks, each checked by `keeping_text`.
+  var unchecked_merge = merge_into_previous;
+  merge_into_previous = function (index) {
+    return keeping_text(function () { return unchecked_merge(index); });
+  };
+  var unchecked_remove = remove_if_empty;
+  remove_if_empty = function (index) {
+    return keeping_text(function () { return unchecked_remove(index); });
+  };
+  var unchecked_drop = drop_string;
+  drop_string = function (index) {
+    return keeping_text(function () { return unchecked_drop(index); });
+  };
+  // Pasted paragraphs (`given`) add text, so only a split is checked.
+  var unchecked_add = add_paragraph_after;
+  add_paragraph_after = function (index, given) {
+    if (given !== undefined) return unchecked_add(index, given);
+    return keeping_text(function () { return unchecked_add(index); });
+  };
+
+  // Backspace in an empty block deletes it, with the cursor at the end of the block above. Returns whether it did,
+  // so a block with text gets an ordinary backspace.
+  // Removes block `index`'s string from its paragraph's list, with the comma that separates it from a neighbor, when
+  // the paragraph has other strings. Returns whether it did.
+  function drop_string(index) {
+    var block = prose_blocks[index];
+    var beside = function (other) { return other && other.group === block.group && other.kind !== "Long"; };
+    if (!block || (!beside(prose_blocks[index - 1]) && !beside(prose_blocks[index + 1]))) return false;
+    clearTimeout(prose_timer);
+    var text = area.value;
+    var comma_after = /^\s*,\s*/.exec(text.slice(block.end + 1));
+    var comma_before = /,\s*$/.exec(text.slice(0, block.start));
+    // The last string of a list takes the comma before it, so the list's closing bracket keeps its line.
+    var is_last = !comma_after || /^[)}\]]/.test(text.slice(block.end + 1 + comma_after[0].length));
+    if (!is_last) rewrite(block.start, block.end + 1 + comma_after[0].length, "");
+    else if (comma_before) rewrite(block.start - comma_before[0].length, block.end + 1, "");
+    else return false;
+    return true;
+  }
+
+  function remove_if_empty(index) {
+    var block = prose_blocks[index];
+    if (!block || block.kind === "Long" || serialize(block.box, block) !== "") return false;
+    // An empty string beside others in its paragraph goes, and the paragraph stays.
+    var previous = prose_blocks[index - 1];
+    if (drop_string(index)) {
+      var landing = previous ? prose_blocks.filter(function (other) { return other.start === previous.start; })[0] : null;
+      if (landing) focus_block(prose_blocks.indexOf(landing), true);
+      return true;
+    }
+    if (!block_item(block)) return false;
+    clearTimeout(prose_timer);
+    delete_block(index);
+    var above = prose_blocks[Math.min(index - 1, prose_blocks.length - 1)];
+    if (above) {
+      prose_focus = prose_blocks.indexOf(above);
+      above.box.focus();
+      var range = document.createRange();
+      range.selectNodeContents(above.box);
+      range.collapse(false);
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return true;
+  }
+
+  // Takes the text after the cursor out of `block`'s box and returns it as source text, without the spaces around
+  // the split. Empty when the cursor is at the end or isn't in the box.
+  function split_off(block) {
+    var selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return "";
+    var cursor = selection.getRangeAt(0);
+    if (!block.box.contains(cursor.endContainer)) return "";
+    var rest = document.createRange();
+    rest.setStart(cursor.endContainer, cursor.endOffset);
+    rest.setEnd(block.box, block.box.childNodes.length);
+    var holder = document.createElement("span");
+    holder.appendChild(rest.extractContents());
+    var last = block.box.lastChild;
+    if (last && last.nodeType === 3) last.nodeValue = last.nodeValue.replace(/\s+$/, "");
+    return serialize(holder, block).replace(/^\s+/, "");
+  }
+
+  // Adds a paragraph after the one block `index` is in, holding the text after the cursor, and puts the cursor in it: a `ListItem` after a list
+  // item, a `Paragraph` after anything else that's a call, like a heading. A field's string, like a `summary`, has no
+  // list to add to.
+  function add_paragraph_after(index, given) {
+    var block = prose_blocks[index];
+    var group = block && block.group;
+    var name_end = group && group.start !== null ? group.start + group.owner.length : -1;
+    var is_call = name_end !== -1 && /^\s*\(/.test(area.value.slice(name_end, name_end + 40));
+    if (!is_call) return status("A new paragraph can't go after this one. Use the Code tab.");
+    // The text after the cursor moves into the new paragraph, unless the caller gives the text.
+    var moved = given !== undefined ? given : split_off(block);
+    commit_block(index);
+    var text = area.value;
+    var open = text.indexOf("(", name_end);
+    var closer = first_closer(text.slice(open + 1));
+    if (closer === -1) return status("A new paragraph can't go after this one. Use the Code tab.");
+    var close = open + 1 + closer;
+    var indentation = line_indentation(group.start);
+    var call = group.owner === "ListItem" ? "ListItem" : "Paragraph";
+    var string_indentation = indentation + INDENT;
+    var literal = moved === "" ? "``" : wrapped_literal(moved, string_indentation.length + 1, string_indentation);
+    var item = call + "({\n" + string_indentation + literal + ",\n" + indentation + "})";
+    var at, added;
+    if (text.charAt(close + 1) === ",") {
+      at = close + 2;
+      added = "\n" + indentation + item + ",";
+    } else {
+      at = close + 1;
+      added = ",\n" + indentation + item;
+    }
+    area.value = text.slice(0, at) + added + text.slice(at);
+    var new_string = at + added.indexOf("`");
+    if (section) section.finish += added.split("\n").length - 1;
+    record(false);
+    changed();
+    render_prose();
+    var created = prose_blocks.filter(function (other) { return other.start === new_string; })[0];
+    if (!created) return -1;
+    var created_index = prose_blocks.indexOf(created);
+    focus_block(created_index, given !== undefined);
+    return created_index;
+  }
+
+  // Draws the calls after a paragraph's last string in its list, like a link that ends a list item. They stop at the
+  // first call that holds `next`, the string the next block starts with, like the `Paragraph` after an `Alert`'s title.
+  function add_trailing(paragraph, block, next) {
+    // A code example stands alone: the arguments around it aren't part of it.
+    if (block.kind === "Long") return;
+    var after = area.value.slice(block.end + 1, block.end + 600);
+    var closer = first_closer(after);
+    if (closer === -1) return;
+    var list_end = after.slice(0, closer);
+    if (!same_list(list_end)) return;
+    var next_at = next ? next.start - (block.end + 1) : Infinity;
+    var offset = 0;
+    var pieces = depth_zero_pieces(list_end);
+    for (var index = 0; index < pieces.length; index++) {
+      var piece = pieces[index];
+      if (offset + piece.length > next_at) return;
+      offset += piece.length + 1;
+      if (piece.trim() !== "") draw_inline(paragraph, { source: piece.trim() });
+    }
+  }
+
+  // Colors a code box's text the way the page's code blocks are colored, keeping the cursor where it was.
+  function highlight_code(box) {
+    if (!opened) return;
+    var code = code_text(box);
+    fetch("/__chimera/highlight?file=" + encodeURIComponent(opened.file), { method: "POST", body: code })
+      .then(function (response) { return response.ok ? response.text() : null; })
+      .then(function (html) {
+        if (html === null || code_text(box) !== code) return;
+        var focused = document.activeElement === box;
+        var caret = focused ? caret_offset(box) : -1;
+        box.innerHTML = html;
+        if (caret >= 0) place_caret(box, caret);
+      })
+      .catch(function () {});
+  }
+
+  // A code example's box: its code without the example's indentation, edited as plain text.
+  function draw_code(paragraph, block, index) {
+    paragraph.classList.add("chimera-edit-code-block");
+    var box = element("pre", "chimera-edit-prose-code", paragraph);
+    box.contentEditable = "plaintext-only";
+    if (box.contentEditable !== "plaintext-only") box.contentEditable = "true";
+    box.spellcheck = false;
+    block.code = code_of(block);
+    box.textContent = block.code.shown;
+    block.box = box;
+    block.shown_source = block.code.shown;
+    highlight_code(box);
+    var color_timer = null;
+    box.addEventListener("focus", function () { prose_focus = index; });
+    box.addEventListener("input", function () {
+      clearTimeout(prose_timer);
+      prose_timer = setTimeout(function () { commit_code(index); }, 400);
+      clearTimeout(color_timer);
+      color_timer = setTimeout(function () { highlight_code(box); }, 500);
+    });
+    box.addEventListener("blur", function () {
+      clearTimeout(prose_timer);
+      commit_code(index);
+    });
+    box.addEventListener("keydown", function (event) {
+      if (event.key === "Tab") {
+        event.preventDefault();
+        insert_at_cursor(box, INDENT);
+      } else if (event.key === "Enter") {
+        // A new line keeps the current line's indentation.
+        event.preventDefault();
+        var before = code_text(box).slice(0, caret_offset(box));
+        var line = before.slice(before.lastIndexOf("\n") + 1);
+        insert_at_cursor(box, "\n" + /^[ \t]*/.exec(line)[0]);
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        commit_code(index);
+      }
+    });
+  }
+
+  // The lists between `from` and `to` that are arguments of a call, like each tab of a `compare(...)`, with their
+  // first item's start, their last item's end and a name like "compare 2". They have no text of their own, so the
+  // Text tab draws a titled container for each.
+  function argument_lists(text, from, to) {
+    var lists = [];
+    var line_start = from;
+    while (line_start < to) {
+      var line_end = text.indexOf("\n", line_start);
+      if (line_end === -1) line_end = text.length;
+      var opener_start = line_start;
+      var opens = text.slice(line_start, line_end).trim() === "{";
+      line_start = line_end + 1;
+      if (!opens || line_start >= to) continue;
+      var first = item_at(text, line_start, indentation_of_line(text, line_start));
+      if (!first || /^\s*[`"']/.test(text.slice(first.start, first.end))) continue;
+      var name = argument_name(text, opener_start);
+      if (!name) continue;
+      var list = list_of(text, first);
+      lists.push({ start: list.first.start, end: list.last.end, name: name, opener: opener_start, kind: "List" });
+    }
+    return lists;
+  }
+
+  // Containers the Text tab shows folded, by their title, so they stay folded across redraws.
+  var folded = {};
+
+  // Gives a container block a box for the blocks inside it, and a button on its label that folds them away.
+  function open_children(container) {
+    container.children = element("div", "chimera-edit-children", container.wrapper);
+    container.wrapper.classList.add("chimera-edit-container");
+    var title = container.title || container.wrapper.querySelector(".chimera-edit-paragraph").textContent.trim();
+    if (folded[title]) container.wrapper.classList.add("chimera-edit-folded");
+    var fold = button(container.label, "▾", function () {
+      var is_folded = container.wrapper.classList.toggle("chimera-edit-folded");
+      folded[title] = is_folded;
+    }, "chimera-edit-fold", "Fold or unfold what's inside");
+    container.label.insertBefore(fold, container.label.children[1] || null);
+  }
+
+  // Removes the + rows that have no block that can move on either side, like those between a call's arguments.
+  function hide_dead_rows() {
+    var movable = function (node) {
+      if (!node || !node.classList.contains("chimera-edit-block")) return false;
+      return node.dataset.item === "true" || node.querySelector(":scope > .chimera-edit-prose-label > .chimera-edit-drag") !== null;
+    };
+    prose_box.querySelectorAll(".chimera-edit-insert").forEach(function (row) {
+      var before = row.previousElementSibling;
+      var after = row.nextElementSibling;
+      var in_list = row.parentNode.parentNode && row.parentNode.parentNode.classList.contains("chimera-edit-arglist");
+      if (!movable(before) && !movable(after) && !in_list) row.remove();
+    });
+  }
+
+  function render_prose() {
+    if (!section) return;
+    var text = area.value;
+    var from = offset_of_line(section.start);
+    var to = offset_of_line(section.finish + 1);
+    prose_box.replaceChildren();
+    prose_blocks = literals_in(text, from, to);
+    var cursor = from;
+    var paragraph = null;
+    // The call the current paragraph belongs to, like `Paragraph(...)`, and where its name starts in the file.
+    var group = null;
+    // The first block of the paragraph drawn last, for the + row after it.
+    var block_first = null;
+    // Calls whose code holds the blocks drawn after them, like an example's dropdown or an alert, innermost last.
+    // Each has `end`, where its code ends, and `children`, the box its blocks go in once it has one.
+    var containers = [];
+    function close_container() {
+      var container = containers.pop();
+      if (!container.children) return;
+      add_insert_row(block_first, null, container.children);
+      // After an argument list, the next + adds before the block that follows: the list's end has a + of its own.
+      block_first = container.index;
+    }
+    // Argument lists and the calls they're in, plus calls that take several code examples as arguments, like
+    // `checked(source, ...)`: each is a titled container in the Text tab, in the order they start.
+    var blanked = blank_longs(text);
+    var pending_lists = argument_lists(text, from, to);
+    var args_of = {};
+    var note_argument = function (at) {
+      var call = call_around(blanked, at);
+      if (!call) return;
+      (args_of[call.start] = args_of[call.start] || { call: call, count: 0 }).count += 1;
+    };
+    pending_lists.forEach(function (list) { note_argument(list.opener); });
+    prose_blocks.forEach(function (block) {
+      var line_start = text.lastIndexOf("\n", block.start - 1) + 1;
+      var alone = text.slice(line_start, block.start).trim() === "";
+      if (block.kind === "Long" && alone && enclosing_bracket(text, block.start) === "(") note_argument(block.start);
+    });
+    Object.keys(args_of).forEach(function (key) {
+      var noted = args_of[key];
+      if (noted.count < 2) return;
+      var call_line = text.lastIndexOf("\n", noted.call.start - 1) + 1;
+      var starts_line = /^[\s(]*$/.test(text.slice(call_line, noted.call.start));
+      var indentation = indentation_of_line(text, call_line);
+      var call_item = starts_line
+        ? { start: call_line, end: statement_end(text, call_line + indentation.length), indentation: indentation }
+        : null;
+      pending_lists.push({ start: noted.call.start, end: noted.call.end, name: noted.call.name, kind: "Call", item: call_item });
+    });
+    pending_lists.sort(function (a, b) { return a.start - b.start; });
+    // Opens a titled container for each argument list that starts before `spot`.
+    function open_lists(spot) {
+      while (pending_lists.length > 0 && pending_lists[0].start <= spot) {
+        var list = pending_lists.shift();
+        while (containers.length > 0 && list.start >= containers[containers.length - 1].end) close_container();
+        var outer = containers[containers.length - 1];
+        if (outer && !outer.children) open_children(outer);
+        var list_parent = outer ? outer.children : prose_box;
+        if (block_first !== null) add_insert_row(block_first, null, list_parent);
+        var kind_class = list.kind === "Call" ? " chimera-edit-call" : " chimera-edit-arglist";
+        var list_wrapper = element("div", "chimera-edit-block chimera-edit-list" + kind_class, list_parent);
+        var list_label = element("div", "chimera-edit-prose-label", list_wrapper);
+        element("span", null, list_label).textContent = list.name;
+        element("div", "chimera-edit-paragraph chimera-edit-note", list_wrapper).textContent = "";
+        if (list.item) list_wrapper.dataset.item = "true";
+        var container = {
+          end: list.end,
+          index: list.item ? { item: list.item } : null,
+          wrapper: list_wrapper,
+          label: list_label,
+          children: null,
+          title: list.name,
+        };
+        containers.push(container);
+        open_children(container);
+        // The list's first + adds at its top.
+        block_first = null;
+      }
+    }
+    prose_blocks.forEach(function (block, index) {
+      var previous = prose_blocks[index - 1];
+      var gap = previous ? text.slice(previous.end + 1, block.start) : null;
+      var joins = gap !== null && paragraph && block.kind !== "Long" && previous.kind !== "Long" && same_list(gap);
+      if (joins) {
+        // The calls between two strings of one list, like a `PageLink`, show inline as chips.
+        list_items(gap).forEach(function (item) {
+          // An empty string is text the Text tab has nothing to show for.
+          if (!/^(""|''|``)$/.test(item)) draw_inline(paragraph, { source: item });
+        });
+      } else {
+        if (paragraph && previous) add_trailing(paragraph, previous, block);
+        // The call or field the string belongs to, like `Paragraph` or `summary`, from the code right before it.
+        var before = text.slice(Math.max(cursor, block.start - 600), block.start);
+        var owner_match = /([A-Za-z_][\w.:]*)\s*(\(\s*\{?|=)[\s,]*$/.exec(before);
+        var leading = [];
+        var owner = owner_match ? owner_match[1] : "text";
+        var before_start = block.start - before.length;
+        // A field's string, like `summary = "..."`, isn't an item of a list: nothing moves it or goes after it.
+        var is_field_value = owner_match !== null && owner_match[2] === "=";
+        group = { owner: owner, start: owner_match && !is_field_value ? before_start + owner_match.index : null };
+        if (!owner_match && block.kind !== "Long") {
+          // The string isn't first in its list: the calls before it, like a `PageLink`, start the paragraph.
+          var opener = last_opener(before);
+          var list_start = before.slice(opener + 1);
+          if (opener !== -1 && same_list(list_start)) {
+            leading = list_items(list_start);
+            var outer = /([A-Za-z_][\w.:]*)\s*\(?\s*$/.exec(before.slice(0, opener));
+            if (outer) group = { owner: outer[1], start: before_start + outer.index };
+            if (outer) owner = outer[1];
+          }
+        }
+        // A code example alone on its lines in a `{ ... }` list is an item itself, like a tab's code next to a
+        // paragraph. One that's an argument of a call isn't: moving it would reorder the arguments.
+        var line_start = text.lastIndexOf("\n", block.start - 1) + 1;
+        if (block.kind === "Long" && text.slice(line_start, block.start).trim() === "") {
+          var in_list = enclosing_bracket(text, block.start) === "{";
+          var argument_of = in_list ? null : call_around(blanked, block.start);
+          owner = argument_of ? argument_label(argument_of) : "code";
+          group = { owner: owner, start: in_list ? block.start : null };
+        }
+        var movable = group.start !== null;
+        var item = movable ? block_item({ group: group }) : null;
+        var spot = item ? item.start : block.start;
+        while (containers.length > 0 && spot >= containers[containers.length - 1].end) close_container();
+        open_lists(spot);
+        var holder = containers[containers.length - 1];
+        if (holder && !holder.children) open_children(holder);
+        var parent = holder ? holder.children : prose_box;
+        add_insert_row(block_first, index, parent);
+        block_first = index;
+        var wrapper = element("div", "chimera-edit-block", parent);
+        var label = element("div", "chimera-edit-prose-label", wrapper);
+        if (movable) add_drag_handle(label, wrapper, index);
+        element("span", null, label).textContent = owner;
+        if (movable) add_delete_button(label, index);
+        // Every block's code could hold later blocks. The ones that do become containers once a block lands inside.
+        if (item) containers.push({ end: item.end, index: index, wrapper: wrapper, label: label, children: null });
+        paragraph = element("div", "chimera-edit-paragraph " + block_style(owner), wrapper);
+        leading.forEach(function (item) { draw_inline(paragraph, { source: item }); });
+      }
+      block.group = group;
+      if (block.kind === "Long") return draw_code(paragraph, block, index);
+      var box = element("span", "chimera-edit-prose-text", paragraph);
+      box.contentEditable = "true";
+      box.spellcheck = true;
+      var raw = text.slice(block.start + 1, block.end);
+      if (block.kind === "Text") {
+        segments_of(raw.replace(/\\z[ \t\r\n]*/g, "")).forEach(function (segment) {
+          if (segment.text !== undefined) box.appendChild(document.createTextNode(shown_from(segment.text, block)));
+          else draw_inline(box, segment);
+        });
+      } else {
+        box.textContent = shown_from(raw, block);
+      }
+      block.box = box;
+      block.shown_source = serialize(box, block);
+      block.shown_kind = block.kind;
+      box.addEventListener("focus", function () { prose_focus = index; });
+      box.addEventListener("input", function () {
+        apply_markdown(box, block);
+        clearTimeout(prose_timer);
+        prose_timer = setTimeout(function () { commit_block(index); }, 250);
+      });
+      box.addEventListener("blur", function () {
+        clearTimeout(prose_timer);
+        commit_block(index);
+        // A string left empty beside others in its paragraph goes away once the cursor leaves it.
+        // A box a redraw removed is stale, and so is its index.
+        var current = box.isConnected && prose_blocks[index] === block;
+        if (current && serialize(box, block) === "") drop_string(index);
+      });
+      box.addEventListener("keydown", function (event) {
+        var command = event.ctrlKey || event.metaKey;
+        var collapsed = window.getSelection().isCollapsed;
+        var offset = caret_offset(box);
+        var at_start = collapsed && offset === 0;
+        var at_end = collapsed && offset === shown_length(box);
+        var handled = true;
+        // Enter splits the paragraph at the cursor.
+        if (event.key === "Enter") add_paragraph_after(index);
+        else if (event.key === "Backspace" && remove_if_empty(index)) {}
+        else if (event.key === "Backspace" && at_start && merge_into_previous(index)) {}
+        else if (event.key === "Delete" && at_end && merge_into_previous(index + 1)) {}
+        // At the edge of inline code, bold or italic, the side arrows first step out of it.
+        else if (event.key === "ArrowRight" && step_out(box, true)) {}
+        else if (event.key === "ArrowLeft" && step_out(box, false)) {}
+        // The arrows cross into the next block at a block's edges.
+        else if ((event.key === "ArrowLeft" && at_start) || (event.key === "ArrowUp" && on_edge_line(box, false))) handled = focus_block(index - 1, true);
+        else if ((event.key === "ArrowRight" && at_end) || (event.key === "ArrowDown" && on_edge_line(box, true))) handled = focus_block(index + 1, false);
+        else if (command && event.key.toLowerCase() === "b") format("Strong");
+        else if (command && event.key.toLowerCase() === "i") format("Emphasis");
+        else if (command && event.key.toLowerCase() === "e") format("Code");
+        else handled = false;
+        if (handled) event.preventDefault();
+      });
+      box.addEventListener("paste", function (event) {
+        event.preventDefault();
+        // Blank lines in pasted text start new paragraphs.
+        var pasted = (event.clipboardData || window.clipboardData).getData("text/plain");
+        var chunks = pasted.split(/\n\s*\n/).map(function (chunk) { return chunk.replace(/\s+/g, " ").trim(); })
+          .filter(function (chunk) { return chunk !== ""; });
+        if (chunks.length === 0) return;
+        insert_at_cursor(box, chunks[0]);
+        var at = index;
+        chunks.slice(1).forEach(function (chunk) {
+          var created = add_paragraph_after(at, markdown_source(chunk));
+          if (created !== undefined && created !== -1) at = created;
+        });
+      });
+      box.addEventListener("beforeinput", function (event) {
+        if (event.inputType === "historyUndo") { event.preventDefault(); undo(); }
+        else if (event.inputType === "historyRedo") { event.preventDefault(); redo(); }
+        else if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {
+          // Android keyboards send Enter and Backspace this way instead of as keys.
+          event.preventDefault();
+          add_paragraph_after(index);
+        } else if (event.inputType === "deleteContentBackward" || event.inputType === "deleteContentForward") {
+          // Backspace at a block's start and Delete at its end join it with the block next to it, like the keys do.
+          var collapsed = window.getSelection().isCollapsed;
+          var offset = caret_offset(box);
+          var backward = event.inputType === "deleteContentBackward";
+          var handled =
+            (backward && remove_if_empty(index))
+            || (backward && collapsed && offset === 0 && merge_into_previous(index))
+            || (!backward && collapsed && offset === shown_length(box) && merge_into_previous(index + 1));
+          if (handled) event.preventDefault();
+        }
+      });
+      cursor = block.end + 1;
+    });
+    if (paragraph && prose_blocks.length > 0) add_trailing(paragraph, prose_blocks[prose_blocks.length - 1]);
+    while (containers.length > 0) close_container();
+    if (block_first !== null) add_insert_row(block_first, null);
+    hide_dead_rows();
+    if (prose_blocks.length === 0) {
+      element("div", "chimera-edit-prose-label", prose_box).textContent = "This section has no text. Use the Code tab.";
+    }
+  }
+
+  // Markdown typed into the Text tab becomes the call it stands for once its closing mark is typed: `code`,
+  // **bold** and *italic*.
+  var MARKS = [
+    { pattern: /`([^`\n]+)`/, call: "Code" },
+    { pattern: /\*\*([^*\n]+)\*\*/, call: "Strong" },
+    { pattern: /(^|[^*\w])\*([^*\s][^*\n]*?)\*(?!\*)/, call: "Emphasis", lead: true },
+  ];
+
+  // Backtick string source for pasted text, with its Markdown marks as calls like typing them would make.
+  function markdown_source(text) {
+    var out = "";
+    var rest = text;
+    while (rest !== "") {
+      var first = null;
+      MARKS.forEach(function (mark) {
+        var found = mark.pattern.exec(rest);
+        if (!found) return;
+        var start = found.index + (mark.lead ? found[1].length : 0);
+        if (!first || start < first.start) {
+          first = { start: start, end: found.index + found[0].length, call: mark.call, inner: mark.lead ? found[2] : found[1] };
+        }
+      });
+      if (!first) {
+        out += source_from(rest, { kind: "Text" });
+        break;
+      }
+      out += source_from(rest.slice(0, first.start), { kind: "Text" });
+      out += "{" + first.call + '("' + first.inner.replace(/[\\"]/g, "\\$&") + '")}';
+      rest = rest.slice(first.end);
+    }
+    return out;
+  }
+
+  // Turns the first Markdown mark in `node`'s text into its call and leaves the cursor after it. Returns whether it
+  // found one.
+  function convert_mark(box, node) {
+    var text = node.nodeValue;
+    for (var at = 0; at < MARKS.length; at++) {
+      var mark = MARKS[at];
+      var found = mark.pattern.exec(text);
+      if (!found) continue;
+      var lead = mark.lead ? found[1] : "";
+      var inner = mark.lead ? found[2] : found[1];
+      var start = found.index + lead.length;
+      var end = found.index + found[0].length;
+      var styled = document.createElement(STYLES[mark.call]);
+      styled.className = "chimera-edit-inline";
+      styled.dataset.call = mark.call;
+      styled.textContent = inner;
+      // A zero-width space holds the cursor after the new call. Reading the text back drops it.
+      var after = document.createTextNode(text.slice(end) || "​");
+      node.nodeValue = text.slice(0, start);
+      box.insertBefore(styled, node.nextSibling);
+      box.insertBefore(after, styled.nextSibling);
+      var selection = window.getSelection();
+      var range = document.createRange();
+      range.setStart(after, text.slice(end) ? 0 : 1);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    }
+    return false;
+  }
+
+  function apply_markdown(box, block) {
+    for (var pass = 0; pass < 20; pass++) {
+      var converted = Array.prototype.some.call(box.childNodes, function (child) {
+        return child.nodeType === 3 && convert_mark(box, child);
+      });
+      if (!converted) return;
+      // Calls only go in backtick strings, so a plain string becomes one.
+      block.kind = "Text";
+    }
+  }
+
+  // Wraps the selection in the focused text in `call` (`"Code"`, `"Emphasis"` or `"Strong"`). With nothing selected,
+  // the cursor goes inside a new empty one. A plain string becomes a backtick string first.
+  function format(call) {
+    var block = prose_blocks[prose_focus];
+    var selection = window.getSelection();
+    var range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+    if (!block || !range || !block.box.contains(range.commonAncestorContainer)) return status("Tap into some text first.");
+    // Inside text that already has this formatting, the button takes it off.
+    var container = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentNode : range.commonAncestorContainer;
+    var existing = container.closest && container.closest('[data-call="' + call + '"]');
+    if (existing && block.box.contains(existing)) {
+      var plain = document.createTextNode(existing.textContent.replace(/​/g, ""));
+      existing.replaceWith(plain);
+      var after_plain = document.createRange();
+      after_plain.setStart(plain, plain.nodeValue.length);
+      after_plain.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(after_plain);
+      commit_block(prose_focus);
+      return;
+    }
+    block.kind = "Text";
+    var styled = document.createElement(STYLES[call]);
+    styled.className = "chimera-edit-inline";
+    styled.dataset.call = call;
+    styled.textContent = range.toString() || "\u200b";
+    range.deleteContents();
+    range.insertNode(styled);
+    var inside = document.createRange();
+    inside.selectNodeContents(styled);
+    if (styled.textContent !== "\u200b") inside.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(inside);
+    commit_block(prose_focus);
+  }
+
+  // Inserts a link chip for the selection, asking for the address.
+  function add_link() {
+    var block = prose_blocks[prose_focus];
+    var selection = window.getSelection();
+    var range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+    if (!block || !range || !block.box.contains(range.commonAncestorContainer)) return status("Tap into some text first.");
+    var address = prompt("Link to (https://… or a page like guide/page.html)", "https://");
+    if (!address) return;
+    var label = range.toString() || prompt("Link text", "") || address;
+    var quoted = function (value) { return '"' + value.replace(/[\\"]/g, "\\$&") + '"'; };
+    var source = /^https?:/.test(address)
+      ? "Link(" + quoted(label) + ", " + quoted(address) + "):new_tab()"
+      : "PageLink(" + quoted(address) + ", " + quoted(label) + ")";
+    block.kind = "Text";
+    range.deleteContents();
+    var holder = document.createElement("span");
+    draw_inline(holder, { source: source });
+    var chip = holder.firstChild;
+    range.insertNode(chip);
+    range.setStartAfter(chip);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    commit_block(prose_focus);
+  }
+
+  // Block controls -------------------------------------------------------------------------------------------------
+
+  // Each block in the Text tab is one item of a list in the file, like a `Paragraph(...)` in a page's content. Its +
+  // button adds an item after it, and its ↕ button moves it past its neighbor or deletes it. Items are whole lines:
+  // an item starts at its call's name and runs to the end of the line its brackets close on.
+
+  // Where the string that opens at `at` ends. A backtick string's `{...}` can hold strings of its own.
+  function skip_string(text, at) {
+    var quote = text.charAt(at);
+    var index = at + 1;
+    var inner = 0;
+    while (index < text.length) {
+      var char = text.charAt(index);
+      if (char === "\\") { index += 2; continue; }
+      if (quote === "`" && char === "{") inner += 1;
+      else if (quote === "`" && char === "}" && inner > 0) inner -= 1;
+      else if (inner > 0 && (char === '"' || char === "'" || char === "`")) { index = skip_string(text, index); continue; }
+      else if (char === quote && inner === 0) return index + 1;
+      else if (char === "\n" && quote !== "`") return index;
+      index += 1;
+    }
+    return index;
+  }
+
+  // Where the statement that starts at `from` ends: the line ending after its brackets close. Strings, long strings
+  // and comments are skipped.
+  function statement_end(text, from) {
+    var depth = 0;
+    var index = from;
+    while (index < text.length) {
+      var char = text.charAt(index);
+      if (char === "-" && text.charAt(index + 1) === "-") {
+        var line_end = text.indexOf("\n", index);
+        index = line_end === -1 ? text.length : line_end;
+        continue;
+      }
+      if (char === "[") {
+        var long = /^\[(=*)\[/.exec(text.slice(index, index + 22));
+        if (long) {
+          var close = text.indexOf("]" + long[1] + "]", index);
+          index = close === -1 ? text.length : close + long[0].length;
+          continue;
+        }
+      }
+      if (char === '"' || char === "'" || char === "`") { index = skip_string(text, index); continue; }
+      if (char === "(" || char === "{" || char === "[") depth += 1;
+      else if (char === ")" || char === "}" || char === "]") depth -= 1;
+      else if (char === "\n" && depth <= 0) return index;
+      index += 1;
+    }
+    return text.length;
+  }
+
+  function indentation_of_line(text, line_start) {
+    return /^[ \t]*/.exec(text.slice(line_start, line_start + 200))[0];
+  }
+
+  // The lines of the item starting on the line at `line_start`, or nil when that line doesn't start an item.
+  function item_at(text, line_start, indentation) {
+    var first = text.slice(line_start + indentation.length, line_start + indentation.length + 1);
+    if (first === "" || ")}]".indexOf(first) !== -1) return null;
+    return { start: line_start, end: statement_end(text, line_start + indentation.length), indentation: indentation };
+  }
+
+  // Calls that open before a block's call on its line, like `Paragraph(` in `Paragraph(Emphasis({`.
+  var OPENERS = /^\s*([A-Za-z_][\w.:]*\(\{?\s*)*$/;
+
+  // The item a block belongs to: from the start of its call's line to the end of the call's last line. A call wrapped
+  // in others, like `Paragraph(Emphasis({ ... }))` or an `Emphasis` alone on the line after `Paragraph(`, belongs to
+  // the outermost one.
+  function block_item(block) {
+    var group = block && block.group;
+    if (!group || group.start === null) return null;
+    var text = area.value;
+    var line_start = text.lastIndexOf("\n", group.start - 1) + 1;
+    if (!OPENERS.test(text.slice(line_start, group.start))) return null;
+
+    while (line_start > 0) {
+      var above_start = text.lastIndexOf("\n", line_start - 2) + 1;
+      var above = text.slice(above_start, line_start - 1);
+      var opens_call = /^\s*[A-Za-z_][\w.:]*\(\s*$/.test(above) && indentation_of_line(text, above_start).length < indentation_of_line(text, line_start).length;
+      // The call wraps only this item when its `)` comes right after it.
+      var inner_end = statement_end(text, line_start + indentation_of_line(text, line_start).length);
+      var wraps = opens_call && /^\s*\)/.test(text.slice(inner_end));
+      if (!wraps) break;
+      line_start = above_start;
+    }
+    var indentation = indentation_of_line(text, line_start);
+    return { start: line_start, end: statement_end(text, line_start + indentation.length), indentation: indentation };
+  }
+
+  // The item before `item` in the same list, or nil when it's the first.
+  function previous_item(text, item) {
+    var line_end = item.start - 1;
+    while (line_end > 0) {
+      var line_start = text.lastIndexOf("\n", line_end - 1) + 1;
+      var line = text.slice(line_start, line_end);
+      line_end = line_start - 1;
+      if (line.trim() === "") continue;
+      var indentation = indentation_of_line(text, line_start);
+      if (indentation.length < item.indentation.length) return null;
+      if (indentation.length > item.indentation.length) continue;
+      var found = item_at(text, line_start, indentation);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  // The item after `item` in the same list, or nil when it's the last.
+  function next_item(text, item) {
+    var line_start = item.end + 1;
+    while (line_start < text.length) {
+      var line_end = text.indexOf("\n", line_start);
+      if (line_end === -1) line_end = text.length;
+      if (text.slice(line_start, line_end).trim() !== "") break;
+      line_start = line_end + 1;
+    }
+    if (line_start >= text.length) return null;
+    if (indentation_of_line(text, line_start) !== item.indentation) return null;
+    return item_at(text, line_start, item.indentation);
+  }
+
+  // `item_text` ending in a comma. A table can end in one, so every item can have it.
+  function with_comma(item_text) {
+    var trimmed = item_text.replace(/\s+$/, "");
+    return /,$/.test(trimmed) ? trimmed : trimmed + ",";
+  }
+
+  // Replaces `start` to `end` of the file with `replacement`, adds any imports that needs, keeps the marked section
+  // in step, and redraws. Returns how far the text after the imports moved.
+  function rewrite(start, end, replacement) {
+    var text = area.value;
+    var removed_lines = text.slice(start, end).split("\n").length;
+    var rewritten = text.slice(0, start) + replacement + text.slice(end);
+    if (section) section.finish += replacement.split("\n").length - removed_lines;
+    var imported = with_imports(rewritten);
+    var added_lines = imported.split("\n").length - rewritten.split("\n").length;
+    if (section) {
+      section.start += added_lines;
+      section.finish += added_lines;
+    }
+    area.value = imported;
+    record(false);
+    changed();
+    render_prose();
+    // How far everything after the imports moved.
+    return imported.length - rewritten.length;
+  }
+
+  // Swaps two neighboring items, `first` above `second`, and returns where `first` starts after the swap.
+  function swap_items(first, second) {
+    var text = area.value;
+    var between = text.slice(first.end, second.start);
+    var second_text = with_comma(text.slice(second.start, second.end));
+    var moved = second_text + between + with_comma(text.slice(first.start, first.end));
+    rewrite(first.start, second.end, moved);
+    return first.start + second_text.length + between.length;
+  }
+
+  // Moves block `index` one item up (-1) or down (1) in its list and returns where its item starts afterwards, or nil
+  // when it has no neighbor that way.
+  function move_block(index, direction) {
+    var item = block_item(prose_blocks[index]);
+    if (!item) return null;
+    var text = area.value;
+    var other = direction < 0 ? previous_item(text, item) : next_item(text, item);
+    if (!other) return null;
+    if (direction < 0) {
+      swap_items(other, item);
+      return other.start;
+    }
+    return swap_items(item, other);
+  }
+
+  // Moves block `index` `steps` items down (or up, when negative), stopping at the ends of its list.
+  function move_by(index, steps) {
+    var direction = steps < 0 ? -1 : 1;
+    for (var step = 0; step < Math.abs(steps); step++) {
+      var start = move_block(index, direction);
+      if (start === null) break;
+      index = prose_blocks.findIndex(function (block) {
+        var item = block_item(block);
+        return item !== null && item.start === start;
+      });
+      if (index === -1) break;
+    }
+  }
+
+  // The list `item` is in: its first and last items, and the call or field the list belongs to, like `UnorderedList`.
+  function list_of(text, item) {
+    var first = item;
+    var last = item;
+    for (var before = previous_item(text, first); before; before = previous_item(text, first)) first = before;
+    for (var after = next_item(text, last); after; after = next_item(text, last)) last = after;
+    var opener_end = text.lastIndexOf("\n", first.start - 1);
+    var opener_start = text.lastIndexOf("\n", opener_end - 1) + 1;
+    var opener = text.slice(opener_start, Math.max(opener_end, opener_start));
+    var names = opener.match(/[A-Za-z_][\w.]*(?=\s*(\(|=))/g);
+    return { first: first, last: last, indentation: item.indentation, kind: names ? names[names.length - 1] : "list" };
+  }
+
+  var LIST_CALLS = /^(UnorderedList|OrderedList)$/;
+  // What the "Move into…" menu calls a list, by the call or field it belongs to.
+  var LIST_NAMES = { UnorderedList: "Bulleted list", OrderedList: "Numbered list", ListItem: "List item" };
+
+  // Whether blocks can move into `list`. A list of sections, a list of records like a library's entries, and a
+  // record's fields take no blocks.
+  function takes_blocks(text, list) {
+    var first = text.slice(list.first.start, list.first.end).trim();
+    return !/^(\{|Section\(|[A-Za-z_]\w*\s*=[^=])/.test(first);
+  }
+
+  // `item_text` reindented from `from` to `to`, and renamed between Paragraph and ListItem when it moves into or out of
+  // a bulleted or numbered list.
+  function moved_text(item_text, from, to, into_list) {
+    var lines = with_comma(item_text).split("\n").map(function (line) {
+      return line.indexOf(from) === 0 ? to + line.slice(from.length) : line;
+    });
+    var moved = lines.join("\n");
+    if (into_list) return moved.replace(/^(\s*)Paragraph\(/, "$1ListItem(");
+    return moved.replace(/^(\s*)ListItem\(/, "$1Paragraph(");
+  }
+
+  // Moves block `index`'s item to the start or end of `list` (see `list_of`) and scrolls to it.
+  function move_to(index, list, at_end) {
+    var block = prose_blocks[index];
+    var item = block_item(block);
+    if (!item || !list) return status("This text can't move from here. Use the Code tab.");
+    var already = at_end ? list.last.start === item.start : list.first.start === item.start;
+    if (already) return status(at_end ? "This is already at the bottom." : "This is already at the top.");
+    var text = area.value;
+    var moved = moved_text(text.slice(item.start, item.end), item.indentation, list.indentation, LIST_CALLS.test(list.kind));
+    var remove_end = text.charAt(item.end) === "\n" ? item.end + 1 : item.end;
+    // Edits go from the end of the file back, so earlier positions stay right.
+    var edits = [{ start: item.start, end: remove_end, text: "" }];
+    if (at_end) edits.push({ start: list.last.start, end: list.last.end, text: with_comma(text.slice(list.last.start, list.last.end)) + "\n" + moved });
+    else edits.push({ start: list.first.start, end: list.first.start, text: moved + "\n" });
+    edits.sort(function (a, b) { return b.start - a.start; });
+    var result = text;
+    edits.forEach(function (edit) { result = result.slice(0, edit.start) + edit.text + result.slice(edit.end); });
+    var words = block.box.textContent;
+    rewrite(0, text.length, result);
+    var landed = prose_blocks.filter(function (other) { return other.box.textContent === words; })[0];
+    if (landed) landed.box.scrollIntoView({ block: "center" });
+  }
+
+  // The name of the record a field's list is in, like a library entry's `name = "bundle.pack"`, or nil.
+  function record_name(text, opener_start, indentation) {
+    var lines = text.slice(Math.max(0, opener_start - 2000), opener_start).split("\n").reverse();
+    for (var index = 0; index < lines.length; index++) {
+      var line = lines[index];
+      if (line.trim() !== "" && indentation_of_line(line, 0).length < indentation.length) return null;
+      var name = /^\s*name\s*=\s*"([^"]*)"/.exec(line);
+      if (name && indentation_of_line(line, 0) === indentation) return name[1];
+    }
+    return null;
+  }
+
+  // The bracket that `at` is directly inside, like "{" or "(", or nil. Long strings before it are skipped.
+  function enclosing_bracket(text, at) {
+    var before = blank_longs(text.slice(0, at));
+    var open = last_opener(before);
+    return open === -1 ? null : before.charAt(open);
+  }
+
+  // `text` with its long strings and comments blanked out, keeping their line breaks. Long strings hold code with
+  // brackets of its own, and a comment's apostrophe would look like a string, either of which throws off bracket
+  // matching.
+  function blank_longs(text) {
+    var out = text.split("");
+    var blank = function (from, to) {
+      for (var at = from; at < to; at++) if (out[at] !== "\n") out[at] = " ";
+    };
+    var index = 0;
+    while (index < text.length) {
+      var char = text.charAt(index);
+      var long = char === "[" || (char === "-" && text.charAt(index + 1) === "-")
+        ? /^(--)?\[(=*)\[/.exec(text.slice(index, index + 24))
+        : null;
+      if (long) {
+        var close = text.indexOf("]" + long[2] + "]", index + long[0].length);
+        var end = close === -1 ? text.length : close + long[2].length + 2;
+        blank(index, end);
+        index = end;
+      } else if (char === "-" && text.charAt(index + 1) === "-") {
+        var line_end = text.indexOf("\n", index);
+        if (line_end === -1) line_end = text.length;
+        blank(index, line_end);
+        index = line_end;
+      } else if (char === '"' || char === "'" || char === "`") {
+        index = skip_string(text, index);
+      } else {
+        index += 1;
+      }
+    }
+    return out.join("");
+  }
+
+  // The call whose arguments `at` is in: its name, where the name and its `(` start, where its `)` ends, and which
+  // argument `at` is, counting from 1. Nil when `at` isn't directly in a call's arguments. `blanked` is the text
+  // from `blank_longs`.
+  function call_around(blanked, at) {
+    var open = last_opener(blanked.slice(0, at));
+    if (open === -1 || blanked.charAt(open) !== "(") return null;
+    var name = /([A-Za-z_][\w.:]*)\s*$/.exec(blanked.slice(0, open));
+    if (!name) return null;
+    var close = first_closer(blanked.slice(open + 1));
+    var pieces = depth_zero_pieces(blanked.slice(open + 1, at));
+    return {
+      name: name[1],
+      start: name.index,
+      open: open,
+      end: close === -1 ? blanked.length : open + 1 + close + 1,
+      position: pieces ? pieces.length : 1,
+    };
+  }
+
+  // What the Text tab calls argument `position` of `call`: the parameter's name when the function's definition was
+  // found, or the call's name and the argument's number, like "compare 2".
+  function argument_label(call) {
+    var params = params_of(call.name);
+    return params && params[call.position - 1] ? params[call.position - 1] : call.name + " " + call.position;
+  }
+
+  // A list that's an argument of a call on its own line, like a tab of `compare(...)`, named for that argument. Nil
+  // when the list isn't one.
+  function argument_name(text, opener_start) {
+    var call = call_around(blank_longs(text), opener_start);
+    return call ? argument_label(call) : null;
+  }
+
+  // Parameter names of the functions calls in the Text tab go to, by name: a list, null when there's no definition
+  // to read, or "Loading" while the file with it is fetched.
+  var param_cache = {};
+
+  // The parameter names in a `function name(...)` definition in `text`, or in `return function(...)` when `name` is
+  // nil.
+  function definition_params(text, name) {
+    var pattern = name
+      ? new RegExp("function\\s+(?:[\\w.]+[.:])?" + name.replace(/[.:]/g, "\\$&") + "\\s*\\(([^)]*)\\)")
+      : /return\s+function\s*\(([^)]*)\)/;
+    var found = pattern.exec(text);
+    if (!found) return null;
+    return found[1].split(",").map(function (param) { return param.trim().split(/[\s:=]/)[0]; }).filter(Boolean);
+  }
+
+  // The file a `require` path in `from_file` points at, without its extension, or nil for an alias like `@chimera`.
+  function required_file(from_file, path) {
+    if (!/^\.\.?\//.test(path)) return null;
+    var parts = from_file.split("/").slice(0, -1);
+    path.split("/").forEach(function (part) {
+      if (part === "..") parts.pop();
+      else if (part !== ".") parts.push(part);
+    });
+    return parts.join("/");
+  }
+
+  // The parameter names of the function called `name`, from its definition in this file or in the module the name
+  // is required from. A definition in another file is fetched first: the Text tab redraws once it arrives.
+  function params_of(name) {
+    if (Object.prototype.hasOwnProperty.call(param_cache, name)) {
+      return param_cache[name] === "Loading" ? null : param_cache[name];
+    }
+    var text = area.value;
+    var here = definition_params(text, name);
+    param_cache[name] = here;
+    if (here || !opened) return here;
+
+    var binding = new RegExp("(?:const|local)\\s+([^=]*\\b" + name.replace(/[.:]/g, "\\$&") + "\\b[^=]*)=\\s*require\\(\"([^\"]+)\"\\)");
+    var required = binding.exec(text);
+    var base = required ? required_file(opened.file, required[2]) : null;
+    if (!base) return null;
+    param_cache[name] = "Loading";
+    var candidates = [base + ".luwu", base + ".luau", base + "/init.luwu", base + "/init.luau"];
+    var attempt = function (at) {
+      if (at >= candidates.length) {
+        param_cache[name] = null;
+        return;
+      }
+      fetch("/__chimera/file?file=" + encodeURIComponent(candidates[at]))
+        .then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (source) {
+          if (!source) return attempt(at + 1);
+          param_cache[name] = definition_params(source.text, name) || definition_params(source.text, null);
+          if (param_cache[name] && prose && section) render_prose();
+        })
+        .catch(function () { param_cache[name] = null; });
+    };
+    attempt(0);
+    return null;
+  }
+
+  // The words a list's menu entry shows after its name: its first block's text, or its first line of code.
+  function list_preview(text, list) {
+    var block = prose_blocks.filter(function (other) {
+      return other.start >= list.first.start && other.start < list.last.end;
+    })[0];
+    var words = block ? block.box.textContent : text.slice(list.first.start, list.first.end).split("\n")[0];
+    words = words.trim().split("\n")[0];
+    return words.length > 28 ? words.slice(0, 28) + "…" : words;
+  }
+
+  // The lists block `index` can move into: every list that opens in the section other than the block's, but not
+  // lists of strings, sections or records, and not one inside the block itself.
+  function lists_besides(index) {
+    var text = area.value;
+    var item = block_item(prose_blocks[index]);
+    if (!item) return [];
+    var own = list_of(text, item).first.start;
+    var from = offset_of_line(section.start);
+    var to = offset_of_line(section.finish + 1);
+    var lists = [];
+    var line_start = from;
+    while (line_start < to) {
+      var line_end = text.indexOf("\n", line_start);
+      if (line_end === -1) line_end = text.length;
+      var opens = /\{\s*$/.test(text.slice(line_start, line_end));
+      var first_start = line_end + 1;
+      line_start = line_end + 1;
+      if (!opens || first_start >= to) continue;
+      var first = item_at(text, first_start, indentation_of_line(text, first_start));
+      // A list of strings is a paragraph's text. A long string starts a list of code and other blocks.
+      if (!first || /^\s*[`"']/.test(text.slice(first.start, first.end))) continue;
+      var list = list_of(text, first);
+      var inside = list.first.start >= item.start && list.first.start < item.end;
+      if (list.first.start === own || inside || !takes_blocks(text, list)) continue;
+      var opener_start = text.lastIndexOf("\n", first_start - 2) + 1;
+      var owner = list.kind === "body" ? record_name(text, opener_start, indentation_of_line(text, opener_start)) : null;
+      var name = owner ? "body of " + owner : LIST_NAMES[list.kind] || list.kind;
+      if (list.kind === "list") name = argument_name(text, opener_start) || name;
+      list.label = name + ": " + list_preview(text, list);
+      lists.push(list);
+    }
+    return lists;
+  }
+
+  // The block menu's "Move into…" choices, each putting the block at the end of that list.
+  function show_move_into(anchor, index) {
+    var lists = lists_besides(index);
+    if (lists.length === 0) return status("There's no other list here to move this into.");
+    show_menu(anchor, lists.map(function (list) {
+      return { label: list.label, action: function () { move_to(index, list, true); } };
+    }));
+  }
+
+  function delete_block(index) {
+    var item = block_item(prose_blocks[index]);
+    if (!item) return status("This text can't be deleted from here. Use the Code tab.");
+    var end = area.value.charAt(item.end) === "\n" ? item.end + 1 : item.end;
+    rewrite(item.start, end, "");
+  }
+
+  // What the + menu adds, as lines one level apart. `` is where the cursor goes.
+  var NEW_BLOCKS = [
+    { label: "Paragraph", lines: ["Paragraph({", "    ``,", "})"] },
+    { label: "Heading 2", lines: ['h2("")'] },
+    { label: "Heading 3", lines: ['h3("")'] },
+    { label: "Bulleted list", lines: ["UnorderedList({", "    ListItem({", "        ``,", "    }),", "})"] },
+    { label: "Numbered list", lines: ["OrderedList({", "    ListItem({", "        ``,", "    }),", "})"] },
+    { label: "Code block", lines: ["CodeBlock([====[", "    ", "]====])"] },
+    { label: "Luau code block", lines: ["CodeBlock([====[", "    ", ']====], "luau")'] },
+  ];
+  var LIST_ITEM = { label: "List item", lines: ["ListItem({", "    ``,", "})"] };
+
+  // What the + menu offers: the text blocks, then the code calls this file already writes its examples with, like a
+  // site's `luwu([====[ ... ]====])` helper, then a plain CodeBlock and the site's inserts. A call the file uses
+  // isn't offered twice.
+  function block_kinds() {
+    var text_kinds = NEW_BLOCKS.filter(function (kind) { return !/^CodeBlock\(/.test(kind.lines[0]); });
+    var code_blocks = NEW_BLOCKS.filter(function (kind) { return /^CodeBlock\(/.test(kind.lines[0]); });
+    var used = {};
+    var file_kinds = [];
+    var calls = /(^|[^\w.:])([A-Za-z_][\w]*)\(\[(=*)\[/g;
+    var found;
+    while ((found = calls.exec(area.value))) {
+      var name = found[2];
+      if (used[name] || name === "CodeBlock") continue;
+      used[name] = true;
+      file_kinds.push({ label: "Code block: " + name, lines: [name + "([====[", "    ", "]====])"] });
+    }
+    var inserts = site_blocks().filter(function (kind) {
+      var call = /^\s*([A-Za-z_]\w*)\(/.exec(kind.lines[0]);
+      return !(call && used[call[1]]);
+    });
+    return text_kinds.concat(file_kinds, code_blocks, inserts);
+  }
+
+  // The site's own code inserts (see `ServeOptions.inserts`), like a runnable example, as blocks too.
+  function site_blocks() {
+    return (window.chimeraEditInserts || []).filter(function (item) { return item.where === "Code"; }).map(function (item) {
+      return { label: item.label, lines: item.text.replace(/,\s*$/, "").replace(/\$/g, "").split("\n") };
+    });
+  }
+
+  // Adds a block of `kind` right before block `index`'s item, for the + above the first block.
+  function add_block_before(index, kind) {
+    var item = block_item(prose_blocks[index]);
+    if (!item) return status("Nothing can be added here. Use the Code tab.");
+    var lines = kind.lines.map(function (line) { return item.indentation + line; });
+    var added = lines.join("\n") + ",\n";
+    var moved = rewrite(item.start, item.start, added);
+    var created = prose_blocks.filter(function (other) { return other.start >= item.start + moved; })[0];
+    if (created) {
+      prose_focus = prose_blocks.indexOf(created);
+      created.box.focus();
+    }
+  }
+
+  function add_block_after(index, kind) {
+    var item = block_item(prose_blocks[index]);
+    if (!item) return status("Nothing can be added after this text. Use the Code tab.");
+    add_after_item(item, kind);
+  }
+
+  function add_after_item(item, kind) {
+    var text = area.value;
+    var lines = kind.lines.map(function (line) { return item.indentation + line; });
+    var added = with_comma(text.slice(item.start, item.end)) + "\n" + lines.join("\n") + ",";
+    var new_block_start = item.start + with_comma(text.slice(item.start, item.end)).length + 1;
+    var moved = rewrite(item.start, item.end, added);
+    // The cursor goes into the new block's first string.
+    var created = prose_blocks.filter(function (other) { return other.start >= new_block_start + moved; })[0];
+    if (created) {
+      prose_focus = prose_blocks.indexOf(created);
+      created.box.focus();
+    }
+  }
+
+  // A small menu of `choices` under `anchor`. Tapping elsewhere closes it.
+  var popup = element("div", "chimera-edit-popup");
+  popup.hidden = true;
+  function show_menu(anchor, choices) {
+    popup.replaceChildren();
+    choices.forEach(function (choice) {
+      button(popup, choice.label, function () {
+        popup.hidden = true;
+        choice.action();
+      });
+    });
+    var box = anchor.getBoundingClientRect();
+    var sheet_box = sheet.getBoundingClientRect();
+    popup.hidden = false;
+    popup.style.top = box.bottom - sheet_box.top + 4 + "px";
+    // A menu for something on the left opens rightward from it, anything else ends under it.
+    var on_left = box.left - sheet_box.left < sheet_box.width / 2;
+    popup.style.left = on_left ? Math.max(8, box.left - sheet_box.left) + "px" : "auto";
+    popup.style.right = on_left ? "auto" : Math.max(8, sheet_box.right - box.right) + "px";
+  }
+  document.addEventListener("pointerdown", function (event) {
+    if (!popup.hidden && !popup.contains(event.target)) popup.hidden = true;
+  }, true);
+
+  // The row with a + between block `after` and block `before` (either can be nil at the ends), which adds a block
+  // there. It goes after `after`'s item, unless `before` is inside that item, like the content of a library
+  // `Section(...)` whose title is `after`: then it goes before `before`, at the top of that content.
+  function add_insert_row(after, before, parent) {
+    var row = element("div", "chimera-edit-insert", parent || prose_box);
+    // Where the block goes is worked out on a tap: while the Text tab draws, the block below isn't finished yet.
+    var add = button(row, "+", function () {
+      // `after` is a block's index, or `{ item }` for a call container like `checked(...)`.
+      var after_is_item = after !== null && typeof after === "object";
+      var after_item = after_is_item ? after.item : after !== null ? block_item(prose_blocks[after]) : null;
+      var before_block = before !== null ? prose_blocks[before] : null;
+      var before_item = before_block ? block_item(before_block) : null;
+      var inside = after_item && before_block && before_block.start > after_item.start && before_block.start < after_item.end;
+      var goes_before = before_item && (inside || !after_item);
+      if (!goes_before && !after_item) return status("Nothing can be added here. Use the Code tab.");
+      var neighbor = goes_before ? before_block : after_is_item ? null : prose_blocks[after];
+      var in_list = neighbor && neighbor.group && neighbor.group.owner === "ListItem";
+      var kinds = (in_list ? [LIST_ITEM] : []).concat(block_kinds());
+      show_menu(add, kinds.map(function (kind) {
+        return {
+          label: kind.label,
+          action: function () {
+            if (goes_before) add_block_before(before, kind);
+            else if (after_is_item) add_after_item(after.item, kind);
+            else add_block_after(after, kind);
+          },
+        };
+      }));
+    }, "chimera-edit-insert-button", "Add a block here");
+  }
+
+  var dragging = null;
+
+  var TRASH = icon('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>'
+    + '<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>');
+
+  // The small delete button at the end of a block's label row.
+  function add_delete_button(label, index) {
+    var remove = button(label, "", function () { delete_block(index); }, "chimera-edit-delete", "Delete this block");
+    remove.innerHTML = TRASH;
+  }
+
+  // Where a dragged block would land: the index among `dragging.tops` it would take, from the pointer's place in the
+  // scrolled content. The blocks' places are measured when the drag starts, since the others shift while it goes on.
+  function drag_target(client_y) {
+    var y = client_y - dragging.box_top + scroll.scrollTop;
+    var target = dragging.position;
+    dragging.tops.forEach(function (top, at) {
+      var middle = top + dragging.heights[at] / 2;
+      if (at < dragging.position && y < middle) target = Math.min(target, at);
+      if (at > dragging.position && y > middle) target = Math.max(target, at);
+    });
+    return target;
+  }
+
+  // Slides the blocks between the dragged block and `target` into the dragged block's place, so the gap shows
+  // where it lands.
+  function shift_for(target) {
+    var position = dragging.position;
+    var down = position + 1 < dragging.tops.length ? dragging.tops[position + 1] - dragging.tops[position] : 0;
+    var up = position > 0 ? dragging.tops[position] - dragging.tops[position - 1] : 0;
+    dragging.wrappers.forEach(function (other, at) {
+      if (at === position) return;
+      var shift = 0;
+      if (target > position && at > position && at <= target) shift = -down;
+      if (target < position && at < position && at >= target) shift = up;
+      other.style.transform = shift ? "translateY(" + shift + "px)" : "";
+    });
+  }
+
+  // The ⠿ handle at the start of a block's label row. Dragging it moves the block, and dropping it moves the block's
+  // item in the file past the blocks it was dragged over, within its list.
+  function add_drag_handle(label, wrapper, index) {
+    var handle = element("span", "chimera-edit-drag", label);
+    handle.textContent = "⠿";
+    handle.title = "Drag to move, or tap for more";
+    handle.addEventListener("pointerdown", function (event) {
+      event.preventDefault();
+      handle.setPointerCapture(event.pointerId);
+      // A block moves among the blocks beside it, in the same container.
+      // A call's argument lists, like the tabs of a `compare(...)`, are one place in the list.
+      var wrappers = Array.prototype.slice.call(wrapper.parentNode.children).filter(function (other) {
+        if (!other.classList.contains("chimera-edit-block")) return false;
+        var previous = other.previousElementSibling;
+        while (previous && previous.classList.contains("chimera-edit-insert")) previous = previous.previousElementSibling;
+        var follows_list = previous && previous.classList.contains("chimera-edit-list");
+        return !(other.classList.contains("chimera-edit-list") && follows_list);
+      });
+      var box_top = scroll.getBoundingClientRect().top;
+      dragging = {
+        y: event.clientY,
+        scroll_top: scroll.scrollTop,
+        box_top: box_top,
+        wrappers: wrappers,
+        position: wrappers.indexOf(wrapper),
+        tops: wrappers.map(function (other) { return other.getBoundingClientRect().top - box_top + scroll.scrollTop; }),
+        heights: wrappers.map(function (other) { return other.getBoundingClientRect().height; }),
+        target: wrappers.indexOf(wrapper),
+      };
+      wrapper.classList.add("chimera-edit-dragging");
+      prose_box.classList.add("chimera-edit-reordering");
+    });
+    handle.addEventListener("pointermove", function (event) {
+      if (!dragging) return;
+      // Dragging near the top or bottom scrolls, so a block can go anywhere in the section.
+      var box = scroll.getBoundingClientRect();
+      if (event.clientY < box.top + 40) scroll.scrollTop -= 12;
+      else if (event.clientY > box.bottom - 40) scroll.scrollTop += 12;
+      var offset = event.clientY - dragging.y + scroll.scrollTop - dragging.scroll_top;
+      wrapper.style.transform = "translateY(" + offset + "px)";
+      var target = drag_target(event.clientY);
+      if (target !== dragging.target) {
+        dragging.target = target;
+        shift_for(target);
+      }
+    });
+    handle.addEventListener("pointerup", function (event) {
+      if (!dragging) return;
+      var tapped = Math.abs(event.clientY - dragging.y) < 10;
+      var position = dragging.position;
+      var target = drag_target(event.clientY);
+      dragging.wrappers.forEach(function (other) { other.style.transform = ""; });
+      dragging = null;
+      wrapper.classList.remove("chimera-edit-dragging");
+      prose_box.classList.remove("chimera-edit-reordering");
+      // A tap instead of a drag opens the block's menu. Delete is only there, away from the text.
+      if (tapped) {
+        var own_list = function () {
+          var item = block_item(prose_blocks[index]);
+          return item ? list_of(area.value, item) : null;
+        };
+        show_menu(handle, [
+          { label: "Move to top", action: function () { move_to(index, own_list(), false); } },
+          { label: "Move to bottom", action: function () { move_to(index, own_list(), true); } },
+          { label: "Move into…", action: function () { show_move_into(handle, index); } },
+          { label: "Delete", action: function () { delete_block(index); } },
+        ]);
+        return;
+      }
+      if (target !== position) move_by(index, target - position);
+    });
+  }
+
+  // Tabs and toolbars ----------------------------------------------------------------------------------------------
+
+  var tabs = element("div", "chimera-edit-tabs");
+  head.insertBefore(tabs, title);
+  var text_tab = element("button", null, tabs);
+  text_tab.type = "button";
+  text_tab.textContent = "Text";
+  var code_tab = element("button", null, tabs);
+  code_tab.type = "button";
+  code_tab.textContent = "Code";
+
+  // Shows the tab that's open.
+  function apply_prose_view() {
+    code.hidden = prose;
+    prose_box.hidden = !prose;
+    text_tools.hidden = !prose;
+    code_tools.hidden = prose;
+    code_menu_items.forEach(function (item) { item.hidden = prose; });
+    place_label.hidden = prose;
+    more_menu.hidden = true;
+    text_tab.setAttribute("aria-selected", String(prose));
+    code_tab.setAttribute("aria-selected", String(!prose));
+  }
+
+  function set_tab(text) {
+    if (prose === text) return;
+    if (prose && prose_focus !== null) commit_block(prose_focus);
+    prose = text;
+    prose_focus = null;
+    apply_prose_view();
+    if (prose) {
+      area.blur();
+      render_prose();
+      scroll.scrollTop = 0;
+    } else {
+      mark_section();
+      if (section) scroll_to_offset(offset_of_line(section.start));
+    }
+    place_fab();
+  }
+
+  text_tab.addEventListener("click", function () { set_tab(true); });
+  code_tab.addEventListener("click", function () { set_tab(false); });
+
+  var UNDO = icon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>');
+  var REDO = icon('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>');
+  var SEARCH = icon('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>');
+  var MORE = icon('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>');
+
+  function icon_button(parent, svg, action, hint, class_name) {
+    var made = button(parent, "", action, "chimera-edit-icon" + (class_name ? " " + class_name : ""), hint);
+    made.innerHTML = svg;
+    made.setAttribute("aria-label", hint);
+    return made;
+  }
+
+  var undo_button = icon_button(tools, UNDO, undo, "Undo (Ctrl+Z)");
+  var redo_button = icon_button(tools, REDO, redo, "Redo (Ctrl+Shift+Z)");
+
+  var text_tools = element("div", "chimera-edit-group", tools);
+  button(text_tools, "{}", function () { format("Code"); }, "chimera-edit-format", "Inline code: wraps the selection, or starts empty");
+  button(text_tools, "I", function () { format("Emphasis"); }, "chimera-edit-format chimera-edit-italic", "Italic");
+  button(text_tools, "B", function () { format("Strong"); }, "chimera-edit-format chimera-edit-bold", "Bold");
+  button(text_tools, "Link", add_link, "chimera-edit-format", "Link");
+
+  var code_tools = element("div", "chimera-edit-group", tools);
+  var find_button = icon_button(code_tools, SEARCH, toggle_find, "Find and replace (Ctrl+F)");
+  var more_button = icon_button(tools, MORE, function () { more_menu.hidden = !more_menu.hidden; }, "More tools");
+
+  // The Code tab's less common tools, in a menu above the toolbar.
+  var more_menu = element("div", "chimera-edit-more", sheet);
+  more_menu.hidden = true;
+  function menu_item(label, action) {
+    var made = button(more_menu, label, function () {
+      more_menu.hidden = true;
+      action();
+    });
+    return made;
+  }
+  menu_item("Move lines up  (Alt+↑)", function () { move_lines(-1); });
+  menu_item("Move lines down  (Alt+↓)", function () { move_lines(1); });
+  menu_item("Indent  (Tab)", indent);
+  menu_item("Outdent  (Shift+Tab)", outdent);
+  menu_item("Comment or uncomment  (Ctrl+/)", toggle_comment);
+  var wrap_button = menu_item("Wrap long lines", toggle_wrap);
+  menu_item("Jump to the section", function () { if (section) go_to_line(section.start); });
+  // Everything above works on the Code tab's text, so the Text tab hides it.
+  var code_menu_items = Array.prototype.slice.call(more_menu.children);
+  menu_item("Show or hide layout sizes", toggle_readout);
+  sheet.insertBefore(more_menu, row);
+  sheet.appendChild(popup);
+  sheet.appendChild(grip);
+  sheet.appendChild(preview);
+
+  var place_label = element("div", "chimera-edit-place");
+  head.insertBefore(place_label, summary);
+  // The save button saves and closes the editor. Ctrl+S only saves.
+  var save_button = icon_button(row, SAVE, function () {
+    save().then(function (saved) { if (saved) close_editor(); });
+  }, "Save and close (Ctrl+S saves without closing)", "chimera-edit-primary");
+  icon_button(row, CROSS, close_editor, "Close");
+
+  function sync_tools() {
+    undo_button.disabled = at === 0;
+    redo_button.disabled = at >= history.length - 1;
+    var dirty = opened !== null && area.value !== opened.text;
+    save_button.title = dirty ? "Save and close (Ctrl+S saves without closing)" : "Close (nothing to save)";
+  }
+
+  function apply_wrap() {
+    sheet.classList.toggle("chimera-edit-wrap", wrapping);
+    wrap_button.textContent = wrapping ? "Don't wrap long lines" : "Wrap long lines";
+  }
+
+  function toggle_wrap() {
+    var position = area.selectionStart;
+    wrapping = !wrapping;
+    apply_wrap();
+    render_text();
+    scroll_to_offset(position);
+  }
+
+  // Keys -----------------------------------------------------------------------------------------------------------
+
+  area.addEventListener("beforeinput", function (event) {
+    if (event.inputType === "historyUndo") {
+      event.preventDefault();
+      undo();
+    } else if (event.inputType === "historyRedo") {
+      event.preventDefault();
+      redo();
+    }
+  });
+
+  area.addEventListener("input", function () {
+    record(true);
+    changed();
+  });
+
+  area.addEventListener("keydown", function (event) {
+    var command = event.ctrlKey || event.metaKey;
+    var key = event.key.toLowerCase();
+    var handled = true;
+    if (command && key === "z" && !event.shiftKey) undo();
+    else if (command && (key === "y" || (key === "z" && event.shiftKey))) redo();
+    else if (command && key === "s") save();
+    else if (command && key === "f") toggle_find();
+    else if (command && key === "/") toggle_comment();
+    else if (event.altKey && event.key === "ArrowUp") move_lines(-1);
+    else if (event.altKey && event.key === "ArrowDown") move_lines(1);
+    else if (event.key === "Tab") event.shiftKey ? outdent() : indent();
+    else if (event.key === "Enter" && !command && !event.shiftKey && !event.isComposing && !touch) new_line();
+    else handled = false;
+    if (handled) event.preventDefault();
+  });
+
+  ["keyup", "click", "focus", "select"].forEach(function (name) { area.addEventListener(name, after_cursor_move); });
+  document.addEventListener("selectionchange", function () { if (document.activeElement === area) after_cursor_move(); });
+  area.addEventListener("blur", function () { setTimeout(place_fab, 0); });
+  scroll.addEventListener("scroll", function () { place_fab(); });
+
+  document.addEventListener("keydown", function (event) {
+    if (sheet.hidden) return;
+    // Ctrl+S saves from anywhere in the editor. The Code tab's text handles its own.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && document.activeElement !== area) {
+      event.preventDefault();
+      save();
+      return;
+    }
+    if (event.key !== "Escape") return;
+    if (!radial.hidden) close_radial();
+    else if (!find_bar.hidden) toggle_find();
+    else close_editor();
+  });
+
+  // Opening, saving, previewing and closing ------------------------------------------------------------------------
+
+  function remember_session() {
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        place: place,
+        start: area.selectionStart,
+        end: area.selectionEnd,
+        scroll: scroll.scrollTop,
+        wrapping: wrapping,
+        prose: prose,
+      }));
+    } catch (error) {
+      // Without storage, the back button can't bring the editor back after a reload.
+    }
+  }
+
+  function forget_session() {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch (error) {
+      // Nothing was stored.
+    }
+  }
+
+  // Where the page was scrolled when the editor opened, for putting it back on close.
+  var page_scroll = 0;
+
+  function hide_editor() {
+    area.blur();
+    opened = null;
+    sheet.hidden = true;
+    fab.hidden = true;
+    close_radial();
+    document.documentElement.style.overflow = "";
+    document.documentElement.style.overscrollBehavior = "";
+    // The browser scrolls the page under the editor while the keyboard is up. Closing goes back to the section that
+    // was being edited: its heading, or where the page was for anything else.
+    var heading = preview_heading === null ? null : document.querySelectorAll(HEADINGS)[preview_heading];
+    if (heading) heading.scrollIntoView({ block: "start" });
+    else window.scrollTo(0, page_scroll);
+  }
+
+  function close_editor() {
+    if (opened && area.value !== opened.text && !confirm("Discard your unsaved changes?")) return;
+    if (opened) store_history();
+    forget_session();
+    back.hidden = true;
+    hide_editor();
+  }
+
+  function save() {
+    if (!opened || area.value === opened.text) return Promise.resolve(true);
+    status("Saving…");
+    var text = area.value;
+    return fetch("/__chimera/source", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file: opened.file, expected: opened.text, text: text }),
+    })
+      .then(function (response) {
+        return response.text().then(function (message) { if (!response.ok) throw new Error(message); });
+      })
+      .then(function () {
+        opened.text = text;
+        store_history();
+        sync_tools();
+        status("Saved.");
+        return true;
+      })
+      .catch(function (error) {
+        status(String(error.message || error));
+        return false;
+      });
+  }
+
+
+  function get_json(path) {
+    return fetch(path, { cache: "no-store" }).then(function (response) {
+      return response.ok ? response.json() : response.text().then(function (text) { throw new Error(text); });
+    });
+  }
+
+  // Opens the editor at `target`. `resume` restores the cursor and scroll a preview left.
+  function open_editor(target, resume) {
+    place = target;
+    var query = "file=" + encodeURIComponent(target.file) + "&line=" + target.line + "&up=" + target.up
+      + (target.next ? "&next=" + target.next : "") + (target.only ? "&only=1" : "");
+    sheet.hidden = false;
+    back.hidden = true;
+    preview_heading = target.heading === undefined ? null : target.heading;
+    // A newly opened editor previews the page as it's saved.
+    if (opened === null) preview.dataset.loaded = "";
+    if (opened === null) page_scroll = window.scrollY;
+    // The page under the editor stays put: only the editor and its preview pane scroll.
+    document.documentElement.style.overflow = "hidden";
+    document.documentElement.style.overscrollBehavior = "none";
+    fit_viewport();
+    title.textContent = target.file.split("/").slice(-2).join("/");
+    summary.textContent = "";
+    list.hidden = true;
+    status("Loading…");
+    if (resume) {
+      wrapping = resume.wrapping;
+      prose = resume.prose === true;
+    }
+    apply_prose_view();
+    apply_wrap();
+    Promise.all([get_json("/__chimera/file?file=" + encodeURIComponent(target.file)), get_json("/__chimera/section?" + query)])
+      .then(function (results) {
+        opened = results[0];
+        section = results[1];
+        var stored = stored_history(opened.file, opened.text);
+        if (stored) {
+          history = stored.history;
+          at = stored.at;
+          if (history[at].text !== opened.text) {
+            history.splice(at + 1);
+            history.push({ text: opened.text, start: 0, end: 0 });
+            at = history.length - 1;
+          }
+        } else {
+          history = [{ text: opened.text, start: 0, end: 0 }];
+          at = 0;
+        }
+        last_typed = 0;
+        errors = {};
+        area.value = opened.text;
+        render_text();
+        sync_tools();
+        status("");
+        title.textContent = opened.file.split("/").slice(-1)[0] + ":" + section.start + "–" + section.finish;
+        if (resume) {
+          area.setSelectionRange(resume.start, resume.end);
+          requestAnimationFrame(function () {
+            scroll.scrollTop = resume.scroll;
+            // A different width since the preview wraps lines differently: keep the cursor in view instead.
+            var top = point_of(resume.start).top;
+            if (top < scroll.scrollTop || top > scroll.scrollTop + scroll.clientHeight) scroll_to_offset(resume.start);
+          });
+        } else {
+          var offset = offset_of_line(section.start);
+          area.setSelectionRange(offset, offset);
+          scroll_to_offset(offset);
+        }
+        show_place();
+        if (prose) render_prose();
+        show_section_in_preview();
+        check();
+      })
+      .catch(function (error) { status(String(error.message || error)); });
+  }
+
+  back_open.addEventListener("click", function () {
+    try {
+      var session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+      if (session) return open_editor(session.place, session);
+    } catch (error) {
+      // Fall through and hide the buttons.
+    }
+    back.hidden = true;
+  });
+  back_end.addEventListener("click", function () {
+    forget_session();
+    back.hidden = true;
+  });
+
+  // Edit buttons ---------------------------------------------------------------------------------------------------
+
+  function frames_of(heading) {
+    return heading.dataset.chimeraSource.split("|").map(function (frame) {
+      var split = frame.lastIndexOf(":");
+      return { file: frame.slice(0, split), line: Number(frame.slice(split + 1)) };
+    });
+  }
+
+  // Each heading edits its first source place in the page's file, the file that made the page's h1.
+  function add_buttons() {
+    var headings = Array.prototype.slice.call(document.querySelectorAll(HEADINGS));
+    if (headings.length === 0) return;
+    var page_frames = frames_of(headings[0]);
+    var page = page_frames[page_frames.length - 1];
+    var places = headings.map(function (heading) {
+      var frames = frames_of(heading);
+      return frames.filter(function (frame) { return frame.file === page.file; })[0] || frames[0];
+    });
+    headings.forEach(function (heading, index) {
+      var target_place = places[index];
+      var up = 0;
+      // A heading a helper made for the whole page, like a library's section, edits its first entry's container.
+      if (index > 0 && target_place.file === page.file && target_place.line === page.line) {
+        var child = places.slice(index + 1).filter(function (other) {
+          return other.file === page.file && other.line !== page.line;
+        })[0];
+        if (!child) return;
+        target_place = child;
+        up = 1;
+      }
+      // The section runs to the next heading at its level or above, so an h2's section includes its h3s.
+      var level = Number(heading.tagName.charAt(1));
+      var next = up === 0 ? places.slice(index + 1).filter(function (other, offset) {
+        var other_level = Number(headings[index + 1 + offset].tagName.charAt(1));
+        return other_level <= level && other.file === target_place.file && other.line > target_place.line;
+      })[0] : null;
+      var target = { file: target_place.file, line: target_place.line, up: up, next: next ? next.line : null, heading: index };
+      var edit = element("button", "chimera-edit-section", heading);
+      edit.type = "button";
+      edit.innerHTML = PENCIL;
+      edit.setAttribute("aria-label", "Edit this section's code");
+      edit.title = "Edit this section's code";
+      edit.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        open_editor(target, null);
+      });
+    });
+  }
+
+  // Leaving the page with the editor open, as a reload does, brings the editor back on the next page load.
+  window.addEventListener("pagehide", function () {
+    if (!opened) return;
+    store_history();
+    remember_session();
+    try {
+      sessionStorage.setItem(RESUME_KEY, "1");
+    } catch (error) {
+      // Without storage the editor stays closed after the reload.
+    }
+  });
+
+  function resume_editor() {
+    try {
+      if (!sessionStorage.getItem(RESUME_KEY)) return false;
+      sessionStorage.removeItem(RESUME_KEY);
+      var session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+      if (!session) return false;
+      open_editor(session.place, session);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // An element a page marks with `data-chimera-edit`, like a page's summary shown on another page, gets an edit
+  // button that opens the call or field that made it.
+  function add_element_buttons() {
+    document.querySelectorAll("[data-chimera-edit][data-chimera-source]").forEach(function (marked) {
+      var frame = frames_of(marked)[0];
+      var target = { file: frame.file, line: frame.line, up: 0, next: null, only: true };
+      var edit = element("button", "chimera-edit-section", marked);
+      edit.type = "button";
+      edit.innerHTML = PENCIL;
+      edit.setAttribute("aria-label", "Edit this text's code");
+      edit.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        open_editor(target, null);
+      });
+    });
+  }
+
+  // With `#chimera-debug`, tests and the console can look at the Text tab's blocks.
+  if (location.hash.indexOf("chimera-debug") !== -1) {
+    window.chimeraEditDebug = {
+      blocks: function () { return prose_blocks; },
+      item: block_item,
+    };
+  }
+
+  function start() {
+    document.body.appendChild(sheet);
+    document.body.appendChild(fab);
+    document.body.appendChild(radial);
+    document.body.appendChild(back);
+    apply_wrap();
+    add_buttons();
+    add_element_buttons();
+    if (resume_editor()) return;
+    try {
+      back.hidden = !sessionStorage.getItem(SESSION_KEY);
+    } catch (error) {
+      back.hidden = true;
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
+</script>
+]==]

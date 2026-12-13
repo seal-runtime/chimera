@@ -1182,6 +1182,10 @@ export class Site(const name: string)
         unless `pretty` is false. Two pages with the same path are an error. When any page has a [Search], it also
         writes the [SearchIndex] the search reads.
 
+        When the `CHIMERA_ONLY` environment variable names a page's path, only that page is written, but every page's
+        folder is still made for the build script's other files. The development server sets it to preview unsaved
+        edits of one page.
+
         ## Usage
 
         ```luwu
@@ -1192,6 +1196,19 @@ export class Site(const name: string)
     ]=]
     function build(self, out_dir: string, pretty: boolean = true): { string }
         const written: { string } = {}
+        if const only = vars.get("CHIMERA_ONLY") then
+            for _, page in self:all_pages() do
+                const file = fs.path.join(out_dir, page:path())
+                if const folder = fs.path.parent(file) then
+                    fs.dir.ensure(folder, true)
+                end
+                if page:path() == only then
+                    fs.writefile(file, self:document(page):to_html(pretty))
+                    table.insert(written, file)
+                end
+            end
+            return written
+        end
         const taken: { [string]: Page } = {}
         const index = SearchIndex()
         local searched = false

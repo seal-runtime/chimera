@@ -8,7 +8,9 @@ const vars = require("@std/env/vars")
 const process = require("@std/process")
 const server = require("@std/net/http/server")
 const url = require("@std/serde/url")
+const json = require("@std/json")
 const thread = require("@std/thread")
+const edit = require("./edit")
 const chimera = require("@chimera")
 const .{
     elements.{ Div, Heading, Paragraph, Link },
@@ -21,6 +23,18 @@ type .{ Language } = chimera.components
 export type ServeOptions = {
     --- The port to serve on, 4870 by default.
     port: number?,
+    --- The address to listen on, `"localhost"` by default. Pass a Tailscale or LAN address to open the site on a phone.
+    address: string?,
+    --[=[
+        Whether pages get an Edit button that opens the code behind a tapped element and saves changes to it. Off
+        by default: anyone who can reach the server can then write to the `.luwu` files under `sources`.
+    ]=]
+    edit: boolean?,
+    --[=[
+        Items the editor's insert menu offers besides chimera's own (`Code`, `Emphasis`, `Paragraph`, ...), like a
+        site's helper for runnable examples. See [EditInsert].
+    ]=]
+    inserts: { EditInsert }?,
     --- Folders whose `.luwu` files the site is built from, relative to the project. Defaults to the build script's
     --- folder. List a library the site uses too, like `"../chimera/src"`, to rebuild when it changes.
     sources: { string }?,
@@ -31,6 +45,32 @@ export type ServeOptions = {
         (a `\z` right after a word, which joins it to the next line's first) and they update as files are saved.
     ]=]
     diagnostics_port: number?,
+}
+
+--[=[
+    An item in the editor's insert menu. `where` says whether it goes inside a backtick string's text or in code
+    (including a string's `{...}` interpolation). In `text`, `$` is where the selection or cursor goes, and each new
+    line starts at the current line's indentation.
+
+    ## Usage
+
+    ```luwu
+    serve("src/main.luwu", {
+        edit = true,
+        inserts = {
+            {
+                label = "Example",
+                where = "Code",
+                text = "ran([====[\n    $\n]====]),",
+            },
+        },
+    })
+    ```
+]=]
+export type EditInsert = {
+    label: string,
+    where: "Text" | "Code",
+    text: string,
 }
 
 --- What `serve` starts the watcher thread (`tools/watch.luwu`) with: the build to rerun and the folders to watch.
@@ -62,14 +102,17 @@ const CONTENT_TYPES: { [string]: string? } = {
 }
 
 --- The statuses the server answers with.
-type Status = "200 OK" | "400 Bad Request" | "404 Not Found" | "500 Internal Server Error"
+type Status = "200 OK" | "400 Bad Request" | "403 Forbidden" | "404 Not Found" | "409 Conflict" | "500 Internal Server Error"
 
+--- A response. Nothing the dev server sends is cached, so a page always shows the latest build.
 const function respond(status: Status, content_type: string, body: string): server.ServeResponse
     return {
         status_code = status,
         content_type = content_type,
         body = body,
-        headers = {},
+        headers = {
+            ["Cache-Control"] = "no-store",
+        },
         cookies = {},
     }
 end
@@ -93,7 +136,10 @@ end
 --- The value of `name` in the query string of `path`.
 const function query_value(path: string, name: string): string?
     const query = string.match(path, "%?(.*)$") or return nil
-    for key, value in string.gmatch(query, "([^&=]+)=([^&]*)") when key == name do
+    for 
+        key, value in string.gmatch(query, "([^&=]+)=([^&]*)")
+        when key == name
+    do
         return url.decode(value or "")
     end
     return nil
@@ -117,7 +163,11 @@ const LIVE_RELOAD_SCRIPT = [==[
       })
       .then(function (next) {
         if (next === null) return;
-        if (version !== null && next !== version) return location.reload();
+        if (version !== null && next !== version) {
+          // The editor (tools/edit.luwu) holds the reload while it's open, so a rebuild can't lose its work.
+          if (window.chimeraHoldReload && window.chimeraHoldReload()) return setTimeout(poll, 500);
+          return location.reload();
+        }
         version = next;
         setTimeout(poll, 250);
       })
@@ -133,7 +183,8 @@ const LIVE_RELOAD_SCRIPT = [==[
 
 --- `html` with the live reload script added before `</body>`, or at the end when it has none.
 const function with_live_reload(html: string): string
-    const body_end = string.find(html, "</body>", 1, true) or return html .. LIVE_RELOAD_SCRIPT
+    const body_end = string.find(html, "</body>", 1, true)
+        or return html .. LIVE_RELOAD_SCRIPT
     return string.sub(html, 1, body_end - 1) .. LIVE_RELOAD_SCRIPT .. string.sub(html, body_end)
 end
 
@@ -151,10 +202,10 @@ const function parse_frame(text: string): Frame?
     if not (path and line and what) then
         return nil
     end
-    return {
-        path = path,
+    return .{
+        path,
         line = tonumber(line) or 1,
-        what = what,
+        what,
     }
 end
 
@@ -170,16 +221,18 @@ end
 ]=]
 const function error_code_block(info: string, code: string, problem: string): CodeBlock
     const language, chunk = string.match(info, "^(%S*)%s*(.-)%s*$")
-    -- The fence's language is text from the error, so its type can't be known.
-    const block = CodeBlock(code, if language and language ~= "" then language :: Language else nil)
-        :line_numbers()
-    if chunk == nil or chunk == "" then
-        return block
-    end
+    const block = do
+        -- The fence's language is text from the error, so its type can't be known.
+        @[nolint(LocalShadow)]
+        const language = if language and language ~= "" then language :: Language else nil
+        give CodeBlock(code, language)
+    return block if chunk == nil or chunk == ""
+
     const escaped_chunk = string.gsub(chunk, "%p", "%%%0")
     const line_text, message = string.match(problem, `%["{escaped_chunk}"%]:(%d+):%s*([^\n]*)`)
     const line = tonumber(line_text) or return block
     const source_line = string.split(code, "\n")[line] or return block
+
     return block:squiggle(Squiggle.error(SourceSpan.on_line(line, 1, math.max(#source_line, 1)), message))
 end
 
@@ -230,9 +283,10 @@ const function error_body(script: string, problem: string, project: string): Div
             "Fix it and save. This page reloads by itself once the site builds again.",
         }),
         error_message(message or unprefixed, unprefixed),
-        if #rows > 0
-            then Div({ Paragraph("Stack traceback"), rows }):add_style_class("chimera-build-error-traceback")
-            else none,
+        if #rows > 0 then
+            Div({ Paragraph("Stack traceback"), rows }):add_style_class("chimera-build-error-traceback")
+        else
+            none,
     })
         :add_style_class("chimera-build-error")
 end
@@ -265,7 +319,7 @@ end
 
 --- `path` ends in `.luwu`, for listing source files.
 const function is_luwu(path: string): boolean
-    return path:endswith(".luwu")
+    return path:endswith(".luwu") and not edit.is_check_copy(path)
 end
 
 --- The modification time of every `.luwu` file under `folders`, so a change shows up as a new value.
@@ -280,33 +334,6 @@ export function sources_fingerprint(folders: { string }): string
     return table.concat(parts, "\n")
 end
 
---[=[
-    The panic `server.serve` raises when a connection closes without sending a request. Browsers open connections
-    like that ahead of time, and live reload's polling makes them frequent. The panic reaches Luau as an error, so
-    [serve] catches it and serves again. `server.serve` is deprecated, and its replacement won't need this.
-]=]
-const EMPTY_REQUEST_PANIC = "index out of bounds: the len is 0 but the index is 0"
-
---- Whether `problem`, an error `server.serve` raised, is the [EMPTY_REQUEST_PANIC].
-const function is_empty_request_panic(problem: unknown): boolean
-    return tostring(problem):contains(EMPTY_REQUEST_PANIC)
-end
-
---- Removes the logs seal writes into `folder` for each [EMPTY_REQUEST_PANIC]. Other panic logs stay.
-const function remove_empty_request_panic_logs(folder: string)
-    for
-        _, path in fs.listdir(folder)
-        when const name = fs.path.child(path)
-        when name:startswith("PANIC_IN_THE_SEAL_INTERNALS_")
-        when const log = fs.find(path):try_file()
-    do
-        const text = log:read()
-        if text:contains(EMPTY_REQUEST_PANIC) and text:contains("std_net/serve.rs") then
-            fs.removefile(path)
-        end
-    end
-end
-
 --- Opens the source file a page's Alt + right-click menu asks for, at its line, with the `editor` command.
 const function open_source(path: string, editor: string): server.ServeResponse
     const file = query_value(path, "file") or return respond("400 Bad Request", "Text", "missing file")
@@ -319,6 +346,114 @@ const function open_source(path: string, editor: string): server.ServeResponse
         args = { "-g", `{file}:{line}` },
     })
     return respond("200 OK", "Text", "opened")
+end
+
+--[=[
+    Whether `file` is a Luwu or Luau file inside one of `folders`, which the editor may read and write. Both are
+    compared as canonical paths, so `..` and symlinks can't reach outside the folders.
+]=]
+const function editable(file: string, folders: { string }): boolean
+    const source_file =
+        (file:endswith(".luwu") or file:endswith(".luau"))
+        and fs.find(file).type == "File"
+    return false if not source_file
+
+    const real = fs.path.canonicalize(file)
+    for _, folder in folders when real:startswith(`{fs.path.canonicalize(folder)}/`) do
+        return true
+    end
+    return false
+end
+
+--- Why the editor can't open `file`.
+const function not_editable(file: string): server.ServeResponse
+    return respond("403 Forbidden", "Text", `{file} isn't a source file of this site`)
+end
+
+--- A source file as JSON for the editor.
+const function read_file(path: string, folders: { string }): server.ServeResponse
+    const file = query_value(path, "file") or return respond("400 Bad Request", "Text", "missing file")
+    return not_editable(file) if not editable(file, folders)
+
+    const source = edit.read(file)
+    return respond("200 OK", "JSON", json.encode({
+        file = source.file,
+        text = source.text,
+    }))
+end
+
+--- The lines of the section a heading's edit button opens, as JSON.
+const function read_section(path: string, folders: { string }): server.ServeResponse
+    const file = query_value(path, "file") or return respond("400 Bad Request", "Text", "missing file")
+    return not_editable(file) if not editable(file, folders)
+
+    const line = tonumber((query_value(path, "line"))) or 1
+    const next_line = tonumber((query_value(path, "next")))
+    const up = tonumber((query_value(path, "up"))) or 0
+    const only = query_value(path, "only") == "1"
+    const found = edit.section(file, line, next_line, up, only)
+    return respond("200 OK", "JSON", json.encode({
+        start = found.start,
+        finish = found.finish,
+    }))
+end
+
+--- The editor's text as highlighted HTML, in the language of the file it came from.
+const function highlight(path: string, body: string): server.ServeResponse
+    const file = query_value(path, "file") or ""
+    const language = if file:endswith(".luau") then "luau" else "luwu"
+    return respond("200 OK", "HTML", Code(body, language):highlighted())
+end
+
+--- The bodies the page's editor posts: a check of unsaved text, and a save.
+type EditRequest = {
+    file: string,
+    text: string,
+    --- What the file held when the editor opened it. Only a save sends it.
+    expected: string?,
+    --- The page the editor is on, like `guide/index.html`. Only a draft preview sends it.
+    page: string?,
+}
+
+--- What `seal check` says about the editor's unsaved text, as JSON.
+const function check_source(body: string, folders: { string }, seal: string): server.ServeResponse
+    -- The page's editor script posts this shape.
+    const request = json.decode(body) :: EditRequest
+    return not_editable(request.file) if not editable(request.file, folders)
+
+    const diagnostics = edit.check(seal, request.file, request.text)
+    return respond("200 OK", "JSON", json.encode(json.array({
+        for _, diagnostic in diagnostics give {
+            line = diagnostic.line,
+            column = diagnostic.column,
+            kind = diagnostic.kind,
+            message = diagnostic.message,
+        }
+    })))
+end
+
+--- Saves the file the editor posts, or says why it didn't. `backups` is the folder for `edit.back_up`.
+const function save_source(body: string, folders: { string }, backups: string): server.ServeResponse
+    -- The page's editor script posts this shape.
+    const request = json.decode(body) :: EditRequest
+    return not_editable(request.file) if not editable(request.file, folders)
+
+    const expected = request.expected or return respond("400 Bad Request", "Text", "missing expected text")
+
+    -- A file that was already broken can still be saved, so an edit that fixes part of it isn't lost.
+    const problem = edit.syntax_error(request.text)
+    const breaks_file = problem ~= nil and edit.syntax_error(expected) == nil
+    if breaks_file then
+        edit.back_up(backups, request.file, request.text, "Refused")
+        return respond("400 Bad Request", "Text", `Not saved because of a syntax error on {problem}`)
+    end
+
+    edit.back_up(backups, request.file, expected, "Before")
+    if edit.write(request.file, expected, request.text) == "Changed" then
+        edit.back_up(backups, request.file, request.text, "Refused")
+        return respond("409 Conflict", "Text", "The file changed on disk since you opened it. Close and open it again.")
+    end
+    return respond("200 OK", "Text", "saved")
 end
 
 --[=[
@@ -346,6 +481,21 @@ end
 ]=]
 export function serve(script: string, options: ServeOptions?)
     const port = if options then options.port or 4870 else 4870
+    const address = if options then options.address or "localhost" else "localhost"
+    const editing = if options then options.edit == true else false
+    --- The editor's script with the site's insert menu items ahead of it.
+    const editor_script = do
+        const inserts: { EditInsert } = if options then options.inserts or {} else {}
+        const items = json.encode({
+            for _, insert in inserts give {
+                label = insert.label,
+                where = insert.where,
+                text = insert.text,
+            }
+        })
+        -- `<` can't end the script tag early once escaped.
+        const safe = items:replace("<", "\\u003c")
+        give `<script>window.chimeraEditInserts = {safe};</script>\n{edit.SCRIPT}`
     const project = env.cwd()
     const out_dir = fs.path.join(project, ".chimera-dev")
     const folders = do
@@ -354,8 +504,13 @@ export function serve(script: string, options: ServeOptions?)
         give if listed then { for _, folder in listed give fs.path.join(project, folder) } else { script_folder }
     const editor = vars.get("CHIMERA_EDITOR") or "code"
     local built_from = ""
-    --- Counts the development builds. `/__chimera/version` answers with it and open pages reload when it changes.
+    --[=[
+        Counts the development builds. `/__chimera/version` answers with it after the time the server started, and
+        open pages reload when it changes. The start time makes a restarted server's first build differ from the
+        last one's.
+    ]=]
     local build_number = 0
+    const started_at = tostring(os.time())
     --- Why the last development build failed, shown in place of the page until a fix builds.
     local build_error: string? = nil
 
@@ -383,7 +538,8 @@ export function serve(script: string, options: ServeOptions?)
     --- Builds the site again when its sources changed since the last build.
     const function rebuild_if_changed()
         const fingerprint = sources_fingerprint(folders)
-        fingerprint == built_from and (return)
+        return if fingerprint == built_from
+
         built_from = fingerprint
         build_number += 1
         build_error = nil
@@ -405,6 +561,16 @@ export function serve(script: string, options: ServeOptions?)
         end
     end
 
+    --- `html` with the live reload script, and the editor's when editing is on.
+    const function with_scripts(html: string): string
+        const reloading = with_live_reload(html)
+        return reloading if not editing
+
+        const body_end = string.find(reloading, "</body>", 1, true)
+            or return reloading .. editor_script
+        return string.sub(reloading, 1, body_end - 1) .. editor_script .. string.sub(reloading, body_end)
+    end
+
     --- A built file, rebuilding first when a page is asked for.
     const function serve_file(path: string): server.ServeResponse
         const route = string.match(path, "^[^?#]*") or "/"
@@ -415,7 +581,7 @@ export function serve(script: string, options: ServeOptions?)
             if const problem = build_error then
                 const body = error_body(script, problem, project)
                 const page = build_error_page(body, fs.path.join(out_dir, url.decode(relative)), out_dir)
-                return respond("500 Internal Server Error", "HTML", with_live_reload(page))
+                return respond("500 Internal Server Error", "HTML", with_scripts(page))
             end
         end
         const file = fs.path.join(out_dir, url.decode(relative))
@@ -423,52 +589,147 @@ export function serve(script: string, options: ServeOptions?)
             -- Like static hosts such as Cloudflare, a missing page gets the site's 404.html when it has one.
             const not_found = fs.path.join(out_dir, "404.html")
             if extension == "html" and fs.find(not_found).type == "File" then
-                return respond("404 Not Found", "HTML", with_live_reload(fs.readfile(not_found)))
+                return respond("404 Not Found", "HTML", with_scripts(fs.readfile(not_found)))
             end
             return respond("404 Not Found", "Text", `{relative} isn't in the built site`)
         end
         const contents = fs.readfile(file)
         if extension == "html" then
-            return respond("200 OK", "HTML", with_live_reload(contents))
+            return respond("200 OK", "HTML", with_scripts(contents))
         end
         return respond_bytes(CONTENT_TYPES[extension] or "Binary", contents)
+    end
+
+    --[=[
+        Draft previews: the editor's preview pane shows unsaved text by building its page from a copy of the project
+        with the draft in place of its file. The copy is in the temp folder, so neither the real file nor the
+        checked-in output changes. rsync only copies what changed since the last draft. Folders the project reaches
+        with `..` (like `../chimera`) are links beside the copy. Other files the preview asks for come from the
+        development build.
+    ]=]
+    const project_name = fs.path.child(project) or "site"
+    const preview_root = fs.path.join(vars.get("TMPDIR") or "/tmp", `chimera-preview-{project_name}`)
+    const preview_project = fs.path.join(preview_root, project_name)
+    const preview_out = fs.path.join(preview_root, "out")
+
+    --- Builds the site with the posted text in place of its file, into `preview_out`.
+    const function build_draft(body: string): server.ServeResponse
+        -- The page's editor script posts this shape.
+        const request = json.decode(body) :: EditRequest
+        return not_editable(request.file) if not editable(request.file, folders)
+
+        const real_project = fs.path.canonicalize(project)
+        const real_file = fs.path.canonicalize(request.file)
+        const in_project = real_file:startswith(`{real_project}/`)
+        return respond("400 Bad Request", "Text", "Only the site's own files can be previewed.") if not in_project
+
+        fs.dir.ensure(preview_project, true)
+        process.run({
+            program = "rsync",
+            args = {
+                "-a",
+                "--delete",
+                "--exclude",
+                "site",
+                "--exclude",
+                ".chimera-dev",
+                "--exclude",
+                ".git",
+                `{real_project}/`,
+                `{preview_project}/`,
+            },
+        })
+        fs.writefile(preview_project .. string.sub(real_file, #real_project + 1), request.text)
+        process.run({
+            program = "rm",
+            args = { "-rf", preview_out },
+        })
+
+        const parent = fs.path.parent(real_project) or "/"
+        for _, folder in folders do
+            const real_folder = fs.path.canonicalize(folder)
+            const outside = not real_folder:startswith(`{real_project}/`) and real_folder:startswith(`{parent}/`)
+            if outside then
+                const top = string.match(string.sub(real_folder, #parent + 2), "^[^/]+") or continue
+                process.run({
+                    program = "ln",
+                    args = { "-sfn", fs.path.join(parent, top), fs.path.join(preview_root, top) },
+                })
+            end
+        end
+        const result = process.run({
+            program = env.executable_path,
+            args = { script },
+            cwd = preview_project,
+            env = {
+                add = {
+                    CHIMERA_OUT = preview_out,
+                    CHIMERA_ONLY = request.page or "index.html",
+                },
+            },
+        })
+        if not result.ok then
+            return respond("500 Internal Server Error", "Text", string.gsub(result.stderr, "\27%[[%d;]*m", ""))
+        end
+        return respond("200 OK", "Text", "built")
+    end
+
+    --- The page of the last draft preview build, or a file of the development build for everything else.
+    const function serve_draft(path: string): server.ServeResponse
+        const route = string.match(path, "^/__chimera/draft(/[^?#]*)") or "/"
+        const relative = if route:endswith("/") then `{route}index.html` else route
+        return respond("404 Not Found", "Text", `{relative} isn't in the preview`) if relative:contains("..")
+
+        const draft = fs.path.join(preview_out, url.decode(relative))
+        const file = if fs.find(draft).type == "File" then draft else fs.path.join(out_dir, url.decode(relative))
+        if fs.find(file).type ~= "File" then
+            return respond("404 Not Found", "Text", `{relative} isn't in the preview`)
+        end
+        const extension = string.match(relative, "%.(%w+)$") or "html"
+        return respond_bytes(CONTENT_TYPES[extension] or "Binary", fs.readfile(file))
     end
 
     --- The build number for live reload, after rebuilding when a source changed since the last build.
     const function version(): server.ServeResponse
         rebuild_if_changed()
-        const response = respond("200 OK", "Text", tostring(build_number))
+        const response = respond("200 OK", "Text", `{started_at}.{build_number}`)
         response.headers = { ["Cache-Control"] = "no-store" }
         return response
     end
 
-    const function handle(request: server.ServeRequest): server.ServeResponse
+    const function handler(request: server.ServeRequest): server.ServeResponse
         if request.path:startswith("/__chimera/open") then
             return open_source(request.path, editor)
         end
         if request.path:startswith("/__chimera/version") then
             return version()
         end
+        if editing and request.path:startswith("/__chimera/") then
+            const route = string.match(request.path, "^/__chimera/(%w+)") or ""
+            if route == "file" then
+                return read_file(request.path, folders)
+            elseif route == "section" then
+                return read_section(request.path, folders)
+            elseif route == "highlight" then
+                return highlight(request.path, request.body)
+            elseif route == "check" then
+                return check_source(request.body, folders, env.executable_path)
+            elseif route == "source" and request.method == "POST" then
+                return save_source(request.body, folders, fs.path.join(out_dir, "edits"))
+            elseif route == "draft" and request.method == "POST" then
+                return build_draft(request.body)
+            elseif route == "draft" then
+                return serve_draft(request.path)
+            end
+        end
         return serve_file(request.path)
     end
 
     rebuild_if_changed()
-    print(`serving {out_dir} at http://localhost:{port}/`)
-    while true do
-        const ok, problem = pcall(function()
-            server.serve({
-                address = "localhost",
-                port = port,
-                handler = handle,
-            })
-            return true
-        end)
-        if ok then
-            break
-        end
-        if not is_empty_request_panic(problem) then
-            error(problem)
-        end
-        remove_empty_request_panic_logs(project)
-    end
+    print(`serving {out_dir} at http://{address}:{port}/{if editing then " with the editor on" else ""}`)
+    server.serve(.{
+        address = address,
+        port,
+        handler,
+    })
 end
