@@ -92,4 +92,5 @@ export core = require("@self/src/core/markup")
 const core_types = require("@self/src/core/markup")
 export type .{
     Content,
+    Highlighter,
 } = core_types

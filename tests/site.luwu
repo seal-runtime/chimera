@@ -275,6 +275,32 @@ const tests: { [string]: () -> () } = {
         equal(html, "<p>Help</p>")
     end,
 
+    ["a site's highlighter colors the code on every page"] = function()
+        const function marker(source: string, _language: string): string?
+            return `<span class="site">{source}</span>`
+        end
+        const .{ site, home, install } = sample()
+        home:add(Code("one"))
+        install:add(Code("two"))
+        site:highlighter(marker)
+        contains(site:document(home):to_html(), `class="chimera-code"><span class="site">one</span></code>`)
+        contains(site:document(install):to_html(), `class="chimera-code"><span class="site">two</span></code>`)
+        contains(
+            Document("Notes")
+                :add(Code("three"))
+                :highlighter(marker)
+                :to_html(),
+            `<span class="site">three</span>`
+        )
+        excludes(
+            site
+                :highlighter(nil)
+                :document(home)
+                :to_html(),
+            `class="site"`
+        )
+    end,
+
     ["headings below the title link to their own section"] = function()
         const .{ site, home } = sample()
         home:add(h2("Plain"))

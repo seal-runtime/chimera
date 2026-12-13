@@ -19,7 +19,7 @@ const search_module = require("@site/search")
 const .{ MarkdownReader } = require("@formats/markdown")
 const .{ Search, SearchIndex, contains_search } = search_module
 const .{ Document } = document_module
-type .{ Content, Markup, Writer, HeadingEntry, PageEntry } = markup
+type .{ Content, Markup, Writer, HeadingEntry, PageEntry, Highlighter } = markup
 type .{ StyleInput } = style_module
 type .{ Theme } = theme_module
 type .{ Document } = document_module
@@ -689,6 +689,8 @@ export class Site(const name: string)
     show_breadcrumbs = true
     --- Set with [Site:heading_links].
     link_headings = true
+    --- Set with [Site:highlighter].
+    code_highlighter: Highlighter? = nil
     customizers: { (Document, Page) -> () } = {}
 
     --[=[
@@ -1003,6 +1005,23 @@ export class Site(const name: string)
     end
 
     --[=[
+        Colors the Luwu, Luau and Lua code on every page with `highlighter`. See
+        [Document:highlighter][document_module.Document.highlighter].
+
+        ## Usage
+
+        ```luwu
+        site:highlighter(function(source: string, language: string): string?
+            return editor_colors(source, language)
+        end)
+        ```
+    ]=]
+    function highlighter(self, highlighter: Highlighter?): Site
+        self.code_highlighter = highlighter
+        return self
+    end
+
+    --[=[
         Runs `customize` on each page's [Document] before it's written, for anything a site doesn't set itself.
 
         ## Usage
@@ -1125,6 +1144,7 @@ export class Site(const name: string)
         const document = Document(title)
             :attr("lang", self.language)
             :heading_links(self.link_headings)
+            :highlighter(self.code_highlighter)
         if const light = self.light_theme then
             document:default_light_theme(light)
         end

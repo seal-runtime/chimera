@@ -7,7 +7,7 @@ const .{ Element, Component, Container, Text, Fragment, Tag, HtmlElement } = req
 const .{ Script } = require("@elements/head")
 const .{ Color } = require("@color")
 const .{ Token, token } = require("@style/token")
-type .{ Markup, Metadata, Writer, AttributeValue, Content, MarkdownWriter } = markup
+type .{ Markup, Metadata, Writer, AttributeValue, Content, MarkdownWriter, Highlighter } = markup
 
 --[=[
     Whether `code` holds nothing Markdown would lose: no hovers, no style classes but the ones rendering adds, and no
@@ -408,6 +408,39 @@ const function token_at(
     return finish, "", false
 end
 
+--- The brackets chimera colors by depth: `true` opens a level and `false` closes one.
+const BRACKETS: { [string]: boolean? } = {
+    ["("] = true,
+    ["{"] = true,
+    ["["] = true,
+    [")"] = false,
+    ["}"] = false,
+    ["]"] = false,
+}
+
+--- How deep code is in brackets, and whether each open bracket is a bundle's `.(`, innermost last.
+type Nesting = { depth: number, bundles: { boolean } }
+
+--[=[
+    The span that colors `bracket` by its depth in `nesting`, and moves that depth. A bundle's brackets get a class of
+    their own. With `dot`, the span holds the `.` of `.{` or `.(` so CSS can draw the pair as one glyph.
+]=]
+const function bracket_span(nesting: Nesting, bracket: string, dot: boolean): string
+    const opens = BRACKETS[bracket] == true
+    if not opens then
+        nesting.depth = math.max(nesting.depth - 1, 0)
+    end
+    const bundle = if opens then dot and bracket == "(" else table.remove(nesting.bundles) == true
+    const text = if dot then `<span class="chimera-bracket-dot">.</span>{bracket}` else bracket
+    const depth_class = `chimera-bracket-{nesting.depth % 3 + 1}`
+    const classes = if bundle then `{depth_class} chimera-bundle-bracket` else depth_class
+    if opens then
+        nesting.depth += 1
+        table.insert(nesting.bundles, bundle)
+    end
+    return `<span class="{classes}">{text}</span>`
+end
+
 --- Highlights Luwu, Luau or Lua source as HTML with highlight.js's class names.
 const function highlight_luwu(source: string): string
     const out: { string } = {}
@@ -420,17 +453,15 @@ const function highlight_luwu(source: string): string
     local alias_line = false
     local alias_body = false
     local type_depth = 0
-    local bracket_depth = 0
-    -- Whether each open bracket is a bundle's `.(`, innermost last. Its `)` gets the same style.
-    const bundle_brackets: { boolean } = {}
+    const nesting: Nesting = { depth = 0, bundles = {} }
     -- Braces of table types: names inside are types unless they're field names.
     local type_braces = 0
     local previous = ""
     while index <= #source do
         const finish, kind, names_function = token_at(source, index, after_function, in_type or alias_body)
         const text = string.sub(source, index, finish)
-        const opens = text == "(" or text == "{" or text == "["
-        const closes = text == ")" or text == "}" or text == "]"
+        const opens = BRACKETS[text] == true
+        const closes = BRACKETS[text] == false
         if kind ~= "" or opens or closes then
             -- The `.` of a pattern's `.{` or `.[` or a bundle's `.(` belongs to the bracket.
             const dot = opens
@@ -444,19 +475,7 @@ const function highlight_luwu(source: string): string
             if kind == "template" then
                 table.insert(out, highlight_template(text, highlight_luwu))
             elseif opens or closes then
-                if closes then
-                    bracket_depth = math.max(bracket_depth - 1, 0)
-                end
-                const bundle = if opens then dot and text == "(" else table.remove(bundle_brackets) == true
-                -- The dot sits in a separate span that CSS nudges toward the bracket like a ligature.
-                const bracket = if dot then `<span class="chimera-bracket-dot">.</span>{text}` else text
-                const depth_class = `chimera-bracket-{bracket_depth % 3 + 1}`
-                const classes = if bundle then `{depth_class} chimera-bundle-bracket` else depth_class
-                table.insert(out, `<span class="{classes}">{bracket}</span>`)
-                if opens then
-                    bracket_depth += 1
-                    table.insert(bundle_brackets, bundle)
-                end
+                table.insert(out, bracket_span(nesting, text, dot))
             else
                 table.insert(out, span(kind, text))
             end
@@ -783,6 +802,63 @@ const function marking_open(marking: Marking, squiggles: { Squiggle }): string
     return `<span class="{table.concat(classes, " ")}"{table.concat(attributes)}>`
 end
 
+--- The white space a browser's tokenizer skips inside a tag. A carriage return reaches it as a line feed.
+const TAG_SPACE = "^[ \t\n\f\r]*"
+
+--[=[
+    Reads the `<span>` or `</span>` tag at `at` in `html` the way a browser's tokenizer does. Returns where the tag
+    ends and whether it's an end tag. Returns `nil` for every other tag, and for a span whose attributes a browser
+    might read differently: a stray quote or `/`, an odd name, or no `>`.
+]=]
+const function span_tag_at(html: string, at: number): (number?, boolean)
+    if string.lower(string.sub(html, at, at + 6)) == "</span>" then
+        return at + 6, true
+    end
+    if string.lower(string.sub(html, at, at + 4)) ~= "<span" then
+        return nil, false
+    end
+    local index = at + 5
+    -- Whether white space came last. Each attribute must follow some.
+    local separated = false
+    while index <= #html do
+        const space = string.match(html, TAG_SPACE, index) or ""
+        separated = separated or #space > 0
+        index += #space
+        if string.sub(html, index, index) == ">" then
+            return index, false
+        end
+        const name = string.match(html, "^[%a_:][%w_:%.%-]*", index)
+        if not separated or name == nil then
+            return nil, false
+        end
+        index += #name
+        const gap = string.match(html, TAG_SPACE, index) or ""
+        index += #gap
+        separated = #gap > 0
+        if string.sub(html, index, index) ~= "=" then
+            continue
+        end
+        index += 1
+        index += #(string.match(html, TAG_SPACE, index) or "")
+        const quote = string.sub(html, index, index)
+        if quote == "\"" or quote == "'" then
+            const close = string.find(html, quote, index + 1, true)
+            if close == nil then
+                return nil, false
+            end
+            index = close + 1
+        else
+            const value = string.match(html, "^[^ \t\n\f\r>\"'<=`]+", index)
+            if value == nil then
+                return nil, false
+            end
+            index += #value
+        end
+        separated = false
+    end
+    return nil, false
+end
+
 --[=[
     Wraps marked characters of highlighted `html` in spans, one per run of characters with the same [Marking].
     Highlight tags inside a run close and reopen it, so the spans nest.
@@ -802,7 +878,7 @@ const function mark_code(html: string, markings: { [number]: Marking? }, squiggl
     local at = 1
     while at <= #html do
         if string.sub(html, at, at) == "<" then
-            const close = string.find(html, ">", at, true) or #html
+            const close = span_tag_at(html, at) or string.find(html, ">", at, true) or #html
             if open then
                 table.insert(out, "</span>" .. string.sub(html, at, close) .. open)
             else
@@ -828,6 +904,85 @@ const function mark_code(html: string, markings: { [number]: Marking? }, squiggl
     end
     if open then
         table.insert(out, "</span>")
+    end
+    return table.concat(out)
+end
+
+--- The entities a [Highlighter]'s HTML may use. [mark_code] counts each as one character of source.
+const ENTITIES: { [string]: string? } = {
+    ["&amp;"] = "&",
+    ["&lt;"] = "<",
+    ["&gt;"] = ">",
+    ["&quot;"] = "\"",
+    ["&#39;"] = "'",
+}
+
+--[=[
+    The text a browser shows for a highlighter's `html`. It's `nil` when the HTML uses a tag other than a balanced
+    `<span>`, or an entity chimera can't count.
+]=]
+const function text_of(html: string): string?
+    const parts: { string } = {}
+    local depth = 0
+    local at = 1
+    while at <= #html do
+        const char = string.sub(html, at, at)
+        if char == "<" then
+            const close, ends = span_tag_at(html, at)
+            if close == nil or (ends and depth == 0) then
+                return nil
+            end
+            depth += if ends then -1 else 1
+            at = close + 1
+        elseif char == "&" then
+            const finish = string.find(html, ";", at, true) or at
+            const decoded = ENTITIES[string.sub(html, at, finish)] or return nil
+            table.insert(parts, decoded)
+            at = finish + 1
+        else
+            const stop = (string.find(html, "[<&]", at) or #html + 1) - 1
+            table.insert(parts, string.sub(html, at, stop))
+            at = stop + 1
+        end
+    end
+    return if depth == 0 then table.concat(parts) else nil
+end
+
+--[=[
+    Colors the brackets a highlighter's `html` leaves outside its spans, the same way [highlight_luwu] colors its own.
+    Brackets inside a span keep the highlighter's color, like those in strings and comments.
+]=]
+const function color_brackets(html: string): string
+    const out: { string } = {}
+    const nesting: Nesting = { depth = 0, bundles = {} }
+    local open_spans = 0
+    -- The last text character, because a `.` after a `.` is the `..` operator.
+    local previous = ""
+    local at = 1
+    while at <= #html do
+        const char = string.sub(html, at, at)
+        const next_char = string.sub(html, at + 1, at + 1)
+        if char == "<" then
+            -- [text_of] has already checked that every tag is a balanced span.
+            const close, ends = span_tag_at(html, at)
+            const finish = close or #html
+            open_spans += if ends then -1 else 1
+            table.insert(out, string.sub(html, at, finish))
+            at = finish + 1
+        elseif open_spans == 0 and BRACKETS[char] ~= nil then
+            table.insert(out, bracket_span(nesting, char, false))
+            previous = char
+            at += 1
+        elseif open_spans == 0 and char == "." and previous ~= "." and BRACKETS[next_char] == true then
+            table.insert(out, bracket_span(nesting, next_char, true))
+            previous = next_char
+            at += 2
+        else
+            const stop = (string.find(html, if open_spans > 0 then "<" else "[<%(%)%[%]{}%.]", at + 1) or #html + 1) - 1
+            table.insert(out, string.sub(html, at, stop))
+            previous = string.sub(html, stop, stop)
+            at = stop + 1
+        end
     end
     return table.concat(out)
 end
@@ -927,18 +1082,33 @@ export trait SourceCode needs Component
 
     --[=[
         The source as HTML: highlighted when [SourceCode:highlighted_here], escaped for highlight.js otherwise.
+        The page's [Highlighter] in `out` colors it first. Chimera colors any code the highlighter leaves.
 
         ## Usage
 
         ```luwu
-        out:write(`<code>{self:highlighted()}</code>`)
+        out:write(`<code>{self:highlighted(out)}</code>`)
         ```
     ]=]
-    function highlighted(self): string
-        if self:highlighted_here() then
-            return highlight_luwu(self.source)
+    function highlighted(self, out: Writer?): string
+        if not self:highlighted_here() then
+            return Text.escape(self.source)
         end
-        return Text.escape(self.source)
+        const highlighter: Highlighter? = if out then out.highlighter else nil
+        if
+            highlighter
+            when const html = highlighter(self.source, self:language())
+        then
+            if text_of(html) ~= self.source then
+                error(
+                    `the page's highlighter returned {self:language()} HTML whose text isn't its source. It may use `
+                        .. `only balanced <span> tags and &amp; &lt; &gt; &quot; &#39;. It returned: `
+                        .. string.sub(html, 1, 200)
+                )
+            end
+            return color_brackets(html)
+        end
+        return highlight_luwu(self.source)
     end
 
     --[=[
@@ -1020,8 +1190,8 @@ export trait SourceCode needs Component
         const squiggles = self:squiggles()
         out:write(
             if #squiggles > 0 or #self.hovers > 0
-            then mark_code(self:highlighted(), markings_of(self.source, squiggles, self.hovers), squiggles)
-            else self:highlighted()
+            then mark_code(self:highlighted(out), markings_of(self.source, squiggles, self.hovers), squiggles)
+            else self:highlighted(out)
         )
         const pretty = out.pretty
         out.pretty = false

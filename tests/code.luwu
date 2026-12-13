@@ -7,14 +7,50 @@ const chimera = require("@chimera")
 const .{
     Parser,
     Document,
+    core.{ Writer, Text },
     elements.{ Div, Paragraph },
     components.{ CodeBlock, Code, SourceSpan, Squiggle, Hover, Card },
     style.{ Palette, Color },
     themes.{ catppuccin },
 } = chimera
+type .{ Markup, Highlighter } = chimera.core
 
 --- The dot of `.{`, `.[` and `.(` as the highlighter writes it, in a span nudged toward its bracket.
 const DOT = `<span class="chimera-bracket-dot">.</span>`
+
+--- `node` as a page with `highlighter` renders it.
+const function rendered_with(node: Markup, highlighter: Highlighter?): string
+    const out = Writer()
+    out.highlighter = highlighter
+    node:render(out)
+    return out:finish()
+end
+
+--- A highlighter that only colors line comments.
+const function comments_only(source: string, _language: string): string?
+    return (string.gsub(Text.escape(source), "%-%-[^\n]*", function(comment: string): string
+        return `<span class="site-comment">{comment}</span>`
+    end))
+end
+
+--- Each bracket span in `html`, in order: its classes, the dot it carries if any, and its bracket.
+const function bracket_spans(html: string): string
+    const found = {
+        for classes, dot, bracket in string.gmatch(
+            html,
+            `class="(chimera%-bracket%-%d[^"]*)">(<?[^%(%)%[%]\{}]*)([%(%)%[%]\{}])</span>`
+        )
+        give `{classes} {dot}{bracket}`
+    }
+    return table.concat(found, "\n")
+end
+
+--- The text a reader sees in rendered code: its tags and hover templates gone, its entities read.
+const function visible_text(html: string): string
+    const without_templates = string.gsub(html, "<template.-</template>", "")
+    const text = string.gsub(without_templates, "<[^>]*>", "")
+    return (string.gsub(text, "&(%w+);", { amp = "&", lt = "<", gt = ">", quot = "\"" }))
+end
 
 const tests: { [string]: () -> () } = {
     ["luwu code is highlighted at build time"] = function()
@@ -418,6 +454,130 @@ end]====]):to_html()
         else
             error("expected a Div holding a CodeBlock")
         end
+    end,
+
+    ["a page's highlighter colors luwu, luau and lua code before chimera"] = function()
+        const asked: { string } = {}
+        const function marker(source: string, language: string): string?
+            table.insert(asked, `{language}:{source}`)
+            return `<span class="site">{Text.escape(source)}</span>`
+        end
+        const page = Div({
+            CodeBlock("a < b"),
+            Code("x", "luau"),
+            CodeBlock("y", "lua"),
+            CodeBlock("echo hi", "bash"),
+            Code("z"):plain(),
+        })
+        const html = rendered_with(page, marker)
+        equal(table.concat(asked, ","), "luwu:a < b,luau:x,lua:y")
+        contains(html, `data-highlighted="yes"><span class="site">a &lt; b</span></code>`)
+        contains(html, `<code class="hljs language-bash">echo hi</code>`)
+        contains(html, `<code data-language="luwu" data-plain class="chimera-code">z</code>`)
+    end,
+
+    ["code a page's highlighter returns nil for is chimera's, unchanged"] = function()
+        const block = CodeBlock("const .{ a } = f({ [1] = (2) }) -- note\nprint(`{a}`)")
+        const function declines(_source: string, _language: string): string?
+            return nil
+        end
+        equal(rendered_with(block, declines), block:to_html())
+    end,
+
+    ["brackets a highlighter leaves bare get chimera's depth colors"] = function()
+        const block = CodeBlock([====[
+            const .{ a, b } = f({ [1] = (2) }, .(3, 4))
+            if r is Ok.(value) then print(t[1]) end
+            local s = x..(y) -- (not code) [nor this]
+        ]====])
+        const own = block:to_html()
+        const plugged = rendered_with(block, comments_only)
+        equal(bracket_spans(plugged), bracket_spans(own))
+        contains(bracket_spans(own), `chimera-bracket-1 chimera-bundle-bracket {DOT}(`)
+        contains(plugged, `<span class="site-comment">-- (not code) [nor this]</span>`)
+        equal(visible_text(plugged), block.source)
+        -- Brackets in a span's attribute values aren't code.
+        for _, tag in { `<span title="(">`, `<span title='['>`, `<SPAN class=r1 data-x="[[">` } do
+            const function empty_span(source: string, _language: string): string?
+                return `{tag}</span>{source}`
+            end
+            contains(rendered_with(Code("f(x)"), empty_span), `{tag}</span>f<span class="chimera-bracket-1">(</span>x`)
+        end
+        const function marks_brackets(source: string, _language: string): string?
+            return (string.gsub(Text.escape(source), "%.?[%(%)]", `<span class="punctuation">%0</span>`))
+        end
+        excludes(rendered_with(Code("f(x.(y))"), marks_brackets), "chimera-bracket")
+    end,
+
+    ["squiggles and hovers mark a highlighter's html"] = function()
+        const function words(source: string, _language: string): string?
+            return (string.gsub(Text.escape(source), "[%a_][%w_]*", "<span class=\"word\">%0</span>"))
+        end
+        const block = CodeBlock("local name = \"Ada\"\nprint(nmae)")
+            :squiggle(Squiggle.error(SourceSpan.on_line(2, 7, 10), "typo"))
+            :hover(Hover(SourceSpan.on_line(1, 7, 10), "name: string"))
+        const html = rendered_with(block, words)
+        contains(html, `<span class="word"><span class="chimera-hoverable" data-hover="1">name</span></span>`)
+        contains(html, `<span class="word"><span class="chimera-squiggle" style="--chimera-squiggle-color: `)
+        contains(html, `data-message="typo">nmae</span></span><span class="chimera-bracket-1">)</span>`)
+        equal(visible_text(html), block.source)
+    end,
+
+    ["a highlighter's html must hold the source as its text"] = function()
+        const function answer(html: string): Highlighter
+            return function(_source: string, _language: string): string?
+                return html
+            end
+        end
+        -- HTML that must not pass for its source: wrong text, an entity chimera can't count, or a tag a browser reads
+        -- differently.
+        const wrongs = {
+            { source = "x", html = "y" },
+            { source = "x", html = "x " },
+            { source = "x", html = "<b>x</b>&nbsp;" },
+            { source = "a&b", html = "a&b" },
+            { source = "x", html = "x< y>" },
+            { source = "x", html = "<!--c-->x" },
+            { source = "x", html = "<!--x>x" },
+            { source = "x", html = "<?x>x" },
+            { source = "b\">x", html = "<span title=\"a>b\">x</span>" },
+            { source = "f(x)", html = "<script>f(x)</script>" },
+            { source = "f(x)", html = "<TextArea>f(x)" },
+            { source = "x", html = "<span>x</span" },
+            { source = "x", html = "<span <b>x" },
+            -- Shapes a browser shows as other text, or hides.
+            { source = "Z", html = "<span a\"b>X</span>\"Y>Z" },
+            { source = "Z", html = "<span title=a\"b>X</span>\"Y>Z" },
+            { source = "secret", html = "<template>secret</template>" },
+            { source = "XZ", html = "<table><td>X</td>Z</table>" },
+            { source = "x", html = "<svg>x</svg>" },
+            { source = "x", html = "<video>x</video>" },
+            { source = "x", html = "<i>x</i>" },
+            -- Spans out of balance, or attributes a browser might split differently.
+            { source = "\"(a)\" (b)", html = "</span><span class=\"r2\">\"(a)\"</span> (b)" },
+            { source = "x", html = "<span>x" },
+            { source = "x", html = "<span/>x" },
+            { source = "x", html = "<span class=\"a\"title=\"b\">x</span>" },
+        }
+        for _, .{ source, html } in wrongs do
+            const ok, problem = pcall(rendered_with, CodeBlock(source), answer(html))
+            equal(ok, false, `{html} was taken for {source}`)
+            contains(tostring(problem), "isn't its source")
+        end
+        -- Quoted and unquoted values, nested spans, any case, and white space inside a tag all pass.
+        const accepted = {
+            "<span class=r2>&quot;hi&#39;</span>",
+            "<SPAN\n  class='a b'\tdata-on>&quot;<span class=\"c\">hi</span></Span>&#39;",
+        }
+        for _, html in accepted do
+            contains(rendered_with(CodeBlock("\"hi'"), answer(html)), html)
+        end
+        -- A `>` inside a quoted value doesn't end its tag.
+        const quoted = `<span class="a" title='say "(" > ok'>f</span>(y)`
+        const hovered = CodeBlock("f(y)"):hover(Hover(SourceSpan.on_line(1, 3, 4), "y: number"))
+        const marked = rendered_with(hovered, answer(quoted))
+        contains(marked, `<span class="a" title='say "(" > ok'>f</span><span class="chimera-bracket-1">(</span>`)
+        contains(marked, `<span class="chimera-hoverable" data-hover="1">y</span>`)
     end,
 
     ["palettes carry syntax colors"] = function()

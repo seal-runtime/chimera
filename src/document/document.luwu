@@ -30,6 +30,7 @@ type .{
     AttributeValue,
     MarkdownWriter,
     JsonNode,
+    Highlighter,
 } = markup
 type .{ Head } = head_module
 type .{ Theme, ThemeMode } = theme_module
@@ -583,6 +584,8 @@ export class Document implements Element, HtmlElement
     site_pages: { PageEntry } = {}
     --- Set with [Document:heading_links].
     link_headings = true
+    --- Set with [Document:highlighter].
+    code_highlighter: Highlighter? = nil
 
     function __init(self, title: string?)
         self.head:add(Meta.charset("utf-8"), Meta.viewport())
@@ -803,6 +806,24 @@ export class Document implements Element, HtmlElement
     ]=]
     function heading_links(self, on: boolean = true): Document
         self.link_headings = on
+        return self
+    end
+
+    --[=[
+        Colors the page's Luwu, Luau and Lua code with `highlighter`. Chimera colors any code it returns `nil` for. A
+        site can match its editor's colors this way and keep chimera's squiggles, hovers and bracket colors.
+        `highlighter(nil)` goes back to chimera's colors alone.
+
+        ## Usage
+
+        ```luwu
+        Document("Notes"):highlighter(function(source: string, language: string): string?
+            return if language == "lua" then `<span class="lua">{Text.escape(source)}</span>` else nil
+        end)
+        ```
+    ]=]
+    function highlighter(self, highlighter: Highlighter?): Document
+        self.code_highlighter = highlighter
         return self
     end
 
@@ -1149,6 +1170,7 @@ export class Document implements Element, HtmlElement
         out.location = self.location
         out.pages = self.site_pages
         out.link_headings = self.link_headings
+        out.highlighter = self.code_highlighter
         if lists_headings(self.body) then
             out.headings = outline(self.body, 1)
         elseif self.link_headings then
