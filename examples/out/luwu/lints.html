@@ -382,6 +382,9 @@
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+    a > .chimera-code {
+      color: inherit;
+    }
     img {
       height: auto;
       max-width: 100%;
@@ -400,6 +403,7 @@
       background: var(--chimera-surface);
       border: 1px solid var(--chimera-border);
       border-radius: var(--chimera-radius);
+      font-size: 0.875rem;
       line-height: 1.55;
       overflow-x: auto;
       padding: var(--chimera-padding);
@@ -529,6 +533,7 @@
     .chimera-menu a {
       color: var(--chimera-muted);
       font-weight: 500;
+      white-space: nowrap;
     }
     .chimera-menu a:hover {
       color: var(--chimera-text);
@@ -538,7 +543,13 @@
       margin-left: auto;
     }
     .chimera-menu .chimera-search {
+      flex: 0 1 15rem;
       margin-left: auto;
+      min-width: 5rem;
+    }
+    .chimera-menu .chimera-search-input {
+      box-sizing: border-box;
+      width: 100%;
     }
     .chimera-menu .chimera-search ~ .chimera-theme-switcher {
       margin-left: 0;
@@ -739,6 +750,33 @@
     }
     .chimera-dropdown > summary:hover {
       color: var(--chimera-text);
+    }
+    .chimera-dropdown-linked > summary::after {
+      content: none;
+    }
+    .chimera-dropdown-linked > summary {
+      align-items: center;
+      display: inline-flex;
+      white-space: nowrap;
+    }
+    .chimera-dropdown-linked > summary > a {
+      color: inherit;
+    }
+    .chimera-dropdown-arrow::after {
+      content: "▾";
+    }
+    .chimera-dropdown-arrow {
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-grid;
+      font-size: 1.05em;
+      height: 1.6rem;
+      margin-left: 0.1rem;
+      min-width: 1.6rem;
+      place-items: center;
+    }
+    .chimera-dropdown-arrow:hover {
+      background: var(--chimera-surface);
     }
     .chimera-dropdown[open] > summary, .chimera-theme-switcher[open] > summary {
       margin-bottom: 0;
@@ -949,6 +987,13 @@
     .chimera-bracket-3 {
       color: var(--chimera-syntax-bracket-3);
     }
+    .chimera-bundle-bracket {
+      font-weight: 700;
+    }
+    .chimera-bracket-dot {
+      left: 0.3ch;
+      position: relative;
+    }
     .chimera-hoverable {
       cursor: help;
       text-decoration-skip-ink: none;
@@ -989,6 +1034,27 @@
     }
     .chimera-source-menu a:hover {
       background: var(--chimera-surface);
+    }
+    .chimera-build-error {
+      margin: 0 auto;
+      max-width: 52rem;
+      padding: 2.5rem 1rem;
+    }
+    .chimera-build-error-text {
+      color: var(--chimera-text);
+      font-family: var(--chimera-mono-font);
+      font-size: 0.85rem;
+      margin: 1rem 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .chimera-build-error-traceback {
+      color: var(--chimera-muted);
+      font-size: 0.85rem;
+      margin-top: 1.5rem;
+    }
+    .chimera-build-error-traceback > p {
+      margin: 0 0 0.4rem;
     }
     .chimera-hover-message {
       border-left: 3px solid var(--chimera-syntax-error);
@@ -2350,7 +2416,7 @@
     <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">ConstLocal</span></code> flags any <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">local</span></code> that's never reassigned and could be <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">const</span></code>. Because <code data-language="luwu" data-highlighted="yes" class="chimera-code">total</code> is reassigned here, nothing is reported.</p>
     <ul>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">All</span></code> (not a lint): the name for every lint, as in <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-comment">--!nolint All</span></code> or <code data-language="luwu" data-highlighted="yes" class="chimera-code">@<span class="chimera-bracket-1">[</span><span class="hljs-title function_ invoke__">nolint</span><span class="chimera-bracket-2">(</span><span class="hljs-title class_">All</span><span class="chimera-bracket-2">)</span><span class="chimera-bracket-1">]</span></code>, to turn them all off on purpose.</li>
-      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">BareNolint</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-comment">--!nolint</span></code> or <code data-language="luwu" data-highlighted="yes" class="chimera-code">@nolint</code> with no lint names, which silences everything, probably by accident.</li>
+      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">BareNolint</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-comment">--!nolint</span></code> or <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-meta">@nolint</span></code> with no lint names, which silences everything, probably by accident.</li>
     </ul>
     <h2 id="optimization-hints">Optimization hints<a class="chimera-heading-link" href="#optimization-hints" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">OptimizationHint</span></code> is the parent of every hint below: code the compiler could optimize better if it were written differently. Turning it off turns them all off.</p>
@@ -2384,14 +2450,14 @@
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">StringIndexZero</span></code>: string functions called with index 0 (<code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-built_in">string</span>.<span class="hljs-title function_ invoke__">byte</span><span class="chimera-bracket-1">(</span>s, <span class="hljs-number">0</span><span class="chimera-bracket-1">)</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-built_in">string</span>.<span class="hljs-title function_ invoke__">sub</span><span class="chimera-bracket-1">(</span>s, <span class="hljs-number">0</span>, n<span class="chimera-bracket-1">)</span></code>). Strings start at 1.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">NewValueComparison</span></code>: comparing against a table or function literal (<code data-language="luwu" data-highlighted="yes" class="chimera-code">x == <span class="chimera-bracket-1">{</span><span class="chimera-bracket-1">}</span></code>), which is always false.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">TableTruthiness</span></code>: testing a table's truthiness to check whether it's empty (<code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">if</span> t <span class="hljs-keyword">then</span></code>). Tables are always truthy.</li>
-      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">DiscardedResult</span></code>: a builtin function, or a function marked <code data-language="luwu" data-highlighted="yes" class="chimera-code">@nodiscard</code>, whose return values weren't used or explicitly discarded with <code data-language="luwu" data-highlighted="yes" class="chimera-code">_</code>.</li>
+      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">DiscardedResult</span></code>: a builtin function, or a function marked <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-meta">@nodiscard</span></code>, whose return values weren't used or explicitly discarded with <code data-language="luwu" data-highlighted="yes" class="chimera-code">_</code>.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">NilNoneComparison</span></code>: comparing with <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-literal">nil</span></code> where only <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-literal">none</span></code> is possible, or the reverse.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">FloatIndex</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code">xs<span class="chimera-bracket-1">[</span>#xs / <span class="hljs-number">2</span><span class="chimera-bracket-1">]</span></code>, an index computed with <code data-language="luwu" data-highlighted="yes" class="chimera-code">/</code>, which gives a float.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">VarargCast</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title function_ invoke__">f</span><span class="chimera-bracket-1">(</span>... :: <span class="hljs-title class_">T</span><span class="chimera-bracket-1">)</span></code>, which passes only the first value.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">LuaAndOr</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code">a <span class="hljs-keyword">and</span> b <span class="hljs-keyword">or</span> c</code>, which only acts like <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">if</span> a <span class="hljs-keyword">then</span> b <span class="hljs-keyword">else</span> c</code> when <code data-language="luwu" data-highlighted="yes" class="chimera-code">b</code> is truthy.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">SelfAssignment</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code">x = x</code>, which does nothing.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">DeadStore</span></code>: a computed value that's overwritten before anything reads it.</li>
-      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">DeclareMismatch</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code">declare x: <span class="hljs-title class_">T</span></code> giving a global from the loaded definitions a different type.</li>
+      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">DeclareMismatch</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">declare</span> x: <span class="hljs-title class_">T</span></code> giving a global from the loaded definitions a different type.</li>
     </ul>
     <h2 id="expressive-control-flow">Expressive control flow<a class="chimera-heading-link" href="#expressive-control-flow" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <ul>
@@ -2402,16 +2468,16 @@
     </ul>
     <h2 id="names">Names<a class="chimera-heading-link" href="#names" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <ul>
-      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">KeywordShadow</span></code>: a binding named after a contextual keyword (<code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">continue</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">class</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">implements</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code">declare</code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">export</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">const</span></code>).</li>
+      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">KeywordShadow</span></code>: a binding named after a contextual keyword (<code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">continue</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">class</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">implements</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">declare</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">export</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">const</span></code>).</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">BuiltinShadow</span></code>: a binding that hides a builtin global (<code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">type</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">typeof</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code">table</code>, ...).</li>
-      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">ReturnSelf</span></code>: a trait method returning <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-literal">self</span></code> typed as the trait, instead of <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Self</span></code>.</li>
+      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">ReturnSelf</span></code>: a trait method returning <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-literal">self</span></code> typed as the trait, instead of <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-literal">Self</span></code>.</li>
     </ul>
     <h2 id="idiomatic-luwu">Idiomatic Luwu<a class="chimera-heading-link" href="#idiomatic-luwu" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <ul>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">ConstLocal</span></code>: off by default. A <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">local</span></code> that's never reassigned, and could be <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">const</span></code>.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">LuaIterators</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title function_ invoke__">pairs</span><span class="chimera-bracket-1">(</span>t<span class="chimera-bracket-1">)</span></code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title function_ invoke__">ipairs</span><span class="chimera-bracket-1">(</span>t<span class="chimera-bracket-1">)</span></code>, which generalized iteration replaces. <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Pairs</span></code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Ipairs</span></code> turn off each one on its own.</li>
       <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">LuaGuard</span></code>: <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> x <span class="hljs-keyword">then</span> <span class="hljs-keyword">return</span> <span class="hljs-keyword">end</span></code> on one line, which Luwu can write as <code data-language="luwu" data-highlighted="yes" class="chimera-code">x <span class="hljs-keyword">or</span> <span class="hljs-keyword">return</span></code>.</li>
-      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">LuwuOnlyApi</span></code>: a Luwu-only library function, like <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-built_in">table</span>.drop</code>, used in a <code data-language="luwu" data-highlighted="yes" class="chimera-code">.luau</code> file.</li>
+      <li><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">LuwuOnlyApi</span></code>: a Luwu-only library function, like <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-built_in">table</span>.discard</code>, used in a <code data-language="luwu" data-highlighted="yes" class="chimera-code">.luau</code> file.</li>
     </ul>
     <h2 id="style">Style<a class="chimera-heading-link" href="#style" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Style</span></code> is the group of layout lints. Turning it off turns all of them off, including <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">ConstLocal</span></code>, <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">SameLineStatement</span></code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">MultiLineStatement</span></code>.</p>

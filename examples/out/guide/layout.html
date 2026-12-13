@@ -382,6 +382,9 @@
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+    a > .chimera-code {
+      color: inherit;
+    }
     img {
       height: auto;
       max-width: 100%;
@@ -400,6 +403,7 @@
       background: var(--chimera-surface);
       border: 1px solid var(--chimera-border);
       border-radius: var(--chimera-radius);
+      font-size: 0.875rem;
       line-height: 1.55;
       overflow-x: auto;
       padding: var(--chimera-padding);
@@ -529,6 +533,7 @@
     .chimera-menu a {
       color: var(--chimera-muted);
       font-weight: 500;
+      white-space: nowrap;
     }
     .chimera-menu a:hover {
       color: var(--chimera-text);
@@ -538,7 +543,13 @@
       margin-left: auto;
     }
     .chimera-menu .chimera-search {
+      flex: 0 1 15rem;
       margin-left: auto;
+      min-width: 5rem;
+    }
+    .chimera-menu .chimera-search-input {
+      box-sizing: border-box;
+      width: 100%;
     }
     .chimera-menu .chimera-search ~ .chimera-theme-switcher {
       margin-left: 0;
@@ -739,6 +750,33 @@
     }
     .chimera-dropdown > summary:hover {
       color: var(--chimera-text);
+    }
+    .chimera-dropdown-linked > summary::after {
+      content: none;
+    }
+    .chimera-dropdown-linked > summary {
+      align-items: center;
+      display: inline-flex;
+      white-space: nowrap;
+    }
+    .chimera-dropdown-linked > summary > a {
+      color: inherit;
+    }
+    .chimera-dropdown-arrow::after {
+      content: "▾";
+    }
+    .chimera-dropdown-arrow {
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-grid;
+      font-size: 1.05em;
+      height: 1.6rem;
+      margin-left: 0.1rem;
+      min-width: 1.6rem;
+      place-items: center;
+    }
+    .chimera-dropdown-arrow:hover {
+      background: var(--chimera-surface);
     }
     .chimera-dropdown[open] > summary, .chimera-theme-switcher[open] > summary {
       margin-bottom: 0;
@@ -949,6 +987,13 @@
     .chimera-bracket-3 {
       color: var(--chimera-syntax-bracket-3);
     }
+    .chimera-bundle-bracket {
+      font-weight: 700;
+    }
+    .chimera-bracket-dot {
+      left: 0.3ch;
+      position: relative;
+    }
     .chimera-hoverable {
       cursor: help;
       text-decoration-skip-ink: none;
@@ -989,6 +1034,27 @@
     }
     .chimera-source-menu a:hover {
       background: var(--chimera-surface);
+    }
+    .chimera-build-error {
+      margin: 0 auto;
+      max-width: 52rem;
+      padding: 2.5rem 1rem;
+    }
+    .chimera-build-error-text {
+      color: var(--chimera-text);
+      font-family: var(--chimera-mono-font);
+      font-size: 0.85rem;
+      margin: 1rem 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .chimera-build-error-traceback {
+      color: var(--chimera-muted);
+      font-size: 0.85rem;
+      margin-top: 1.5rem;
+    }
+    .chimera-build-error-traceback > p {
+      margin: 0 0 0.4rem;
     }
     .chimera-hover-message {
       border-left: 3px solid var(--chimera-syntax-error);
@@ -2450,9 +2516,7 @@
     <p>Alignments and sizes are typed like every other style: the analyzer reports <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title function_ invoke__">justify</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"space-betwen"</span><span class="chimera-bracket-1">)</span></code> as a typo and <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title function_ invoke__">gap</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"1rx"</span><span class="chimera-bracket-1">)</span></code> as an unknown unit.</p>
     <p>Your own containers get the same methods when they implement <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Layout</span></code> (see <a data-element="PageLink" data-page="guide/custom-components.html" href="custom-components.html">Custom components</a>):</p>
     <pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 44"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Toolbar</span> <span class="hljs-keyword">implements</span> <span class="hljs-title class_">Component</span>, <span class="hljs-title class_">Layout</span>
-    <span class="hljs-keyword">function</span> <span class="hljs-title function_">tag</span><span class="chimera-bracket-1">(</span><span class="chimera-bracket-1">)</span>: <span class="hljs-type">string</span>
-        <span class="hljs-keyword">return</span> <span class="hljs-string">"div"</span>
-    <span class="hljs-keyword">end</span>
+    <span class="hljs-keyword">shared</span> <span class="hljs-keyword">const</span> tag = <span class="hljs-string">"div"</span>
     <span class="hljs-keyword">function</span> <span class="hljs-title function_">__init</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, content: <span class="hljs-title class_">Content</span>?<span class="chimera-bracket-1">)</span>
         <span class="hljs-literal">self</span>
             :<span class="hljs-title function_ invoke__">add</span><span class="chimera-bracket-1">(</span>content<span class="chimera-bracket-1">)</span>

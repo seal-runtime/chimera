@@ -382,6 +382,9 @@
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+    a > .chimera-code {
+      color: inherit;
+    }
     img {
       height: auto;
       max-width: 100%;
@@ -400,6 +403,7 @@
       background: var(--chimera-surface);
       border: 1px solid var(--chimera-border);
       border-radius: var(--chimera-radius);
+      font-size: 0.875rem;
       line-height: 1.55;
       overflow-x: auto;
       padding: var(--chimera-padding);
@@ -529,6 +533,7 @@
     .chimera-menu a {
       color: var(--chimera-muted);
       font-weight: 500;
+      white-space: nowrap;
     }
     .chimera-menu a:hover {
       color: var(--chimera-text);
@@ -538,7 +543,13 @@
       margin-left: auto;
     }
     .chimera-menu .chimera-search {
+      flex: 0 1 15rem;
       margin-left: auto;
+      min-width: 5rem;
+    }
+    .chimera-menu .chimera-search-input {
+      box-sizing: border-box;
+      width: 100%;
     }
     .chimera-menu .chimera-search ~ .chimera-theme-switcher {
       margin-left: 0;
@@ -739,6 +750,33 @@
     }
     .chimera-dropdown > summary:hover {
       color: var(--chimera-text);
+    }
+    .chimera-dropdown-linked > summary::after {
+      content: none;
+    }
+    .chimera-dropdown-linked > summary {
+      align-items: center;
+      display: inline-flex;
+      white-space: nowrap;
+    }
+    .chimera-dropdown-linked > summary > a {
+      color: inherit;
+    }
+    .chimera-dropdown-arrow::after {
+      content: "▾";
+    }
+    .chimera-dropdown-arrow {
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-grid;
+      font-size: 1.05em;
+      height: 1.6rem;
+      margin-left: 0.1rem;
+      min-width: 1.6rem;
+      place-items: center;
+    }
+    .chimera-dropdown-arrow:hover {
+      background: var(--chimera-surface);
     }
     .chimera-dropdown[open] > summary, .chimera-theme-switcher[open] > summary {
       margin-bottom: 0;
@@ -949,6 +987,13 @@
     .chimera-bracket-3 {
       color: var(--chimera-syntax-bracket-3);
     }
+    .chimera-bundle-bracket {
+      font-weight: 700;
+    }
+    .chimera-bracket-dot {
+      left: 0.3ch;
+      position: relative;
+    }
     .chimera-hoverable {
       cursor: help;
       text-decoration-skip-ink: none;
@@ -989,6 +1034,27 @@
     }
     .chimera-source-menu a:hover {
       background: var(--chimera-surface);
+    }
+    .chimera-build-error {
+      margin: 0 auto;
+      max-width: 52rem;
+      padding: 2.5rem 1rem;
+    }
+    .chimera-build-error-text {
+      color: var(--chimera-text);
+      font-family: var(--chimera-mono-font);
+      font-size: 0.85rem;
+      margin: 1rem 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .chimera-build-error-traceback {
+      color: var(--chimera-muted);
+      font-size: 0.85rem;
+      margin-top: 1.5rem;
+    }
+    .chimera-build-error-traceback > p {
+      margin: 0 0 0.4rem;
     }
     .chimera-hover-message {
       border-left: 3px solid var(--chimera-syntax-error);
@@ -2341,14 +2407,14 @@
     <nav data-element="TableOfContents" data-scope="page" data-depth="3" class="chimera-toc"><details open><summary>Contents</summary><div class="chimera-toc-columns"><section><p class="chimera-toc-title">On this page</p><ul><li><a href="#generic-parameters">Generic parameters</a></li><li><a href="#generic-methods">Generic methods</a></li><li><a href="#defaults">Defaults</a></li><li><a href="#narrowing-with-typeof">Narrowing with typeof</a></li><li><a href="#things-to-know">Things to know</a></li></ul></section></div></details></nav>
     <h2 id="generic-parameters">Generic parameters<a class="chimera-heading-link" href="#generic-parameters" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p>An embedder declares the type in a definitions file:</p>
-    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 57"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes">declare extern <span class="hljs-keyword">type</span> <span class="hljs-title class_">Result</span>&lt;<span class="hljs-title class_">T</span>&gt;
+    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 57"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">declare</span> <span class="hljs-keyword">extern</span> <span class="hljs-keyword">type</span> <span class="hljs-title class_">Result</span>&lt;<span class="hljs-title class_">T</span>&gt;
     <span class="hljs-keyword">function</span> <span class="hljs-title function_">unwrap</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">T</span>
     <span class="hljs-keyword">function</span> <span class="hljs-title function_">unwrap_or</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, default: <span class="hljs-title class_">T</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">T</span>
     <span class="hljs-keyword">function</span> <span class="hljs-title function_">map</span>&lt;<span class="hljs-title class_">U</span>&gt;<span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, transform: <span class="chimera-bracket-2">(</span><span class="hljs-title class_">T</span><span class="chimera-bracket-2">)</span> -&gt; <span class="hljs-title class_">U</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Result</span>&lt;<span class="hljs-title class_">U</span>&gt;
 <span class="hljs-keyword">end</span>
 
-declare <span class="hljs-keyword">function</span> <span class="hljs-title function_">read_file</span><span class="chimera-bracket-1">(</span>path: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Result</span>&lt;<span class="hljs-type">string</span>&gt;</code></pre>
-    <p>Scripts get the type that each call fills in. Here <code data-language="luwu" data-highlighted="yes" class="chimera-code">map</code> turns a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Result</span>&lt;string&gt;</code> into a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Result</span>&lt;number&gt;</code>:</p>
+<span class="hljs-keyword">declare</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">read_file</span><span class="chimera-bracket-1">(</span>path: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Result</span>&lt;<span class="hljs-type">string</span>&gt;</code></pre>
+    <p>Scripts get the type that each call fills in. Here <code data-language="luwu" data-highlighted="yes" class="chimera-code">map</code> turns a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Result</span>&lt;<span class="hljs-type">string</span>&gt;</code> into a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Result</span>&lt;<span class="hljs-type">number</span>&gt;</code>:</p>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 41"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> contents = <span class="hljs-title function_ invoke__">read_file</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"config.toml"</span><span class="chimera-bracket-1">)</span>
 <span class="hljs-keyword">const</span> size = contents:<span class="hljs-title function_ invoke__">map</span><span class="chimera-bracket-1">(</span><span class="hljs-keyword">function</span><span class="chimera-bracket-2">(</span>text<span class="chimera-bracket-2">)</span>
     <span class="hljs-keyword">return</span> #text
@@ -2361,13 +2427,13 @@ declare <span class="hljs-keyword">function</span> <span class="hljs-title funct
     <h2 id="generic-methods">Generic methods<a class="chimera-heading-link" href="#generic-methods" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p>A method can declare its own generic parameters after its name, like <code data-language="luwu" data-highlighted="yes" class="chimera-code">map&lt;<span class="hljs-title class_">U</span>&gt;</code> above. They work like a generic function's: each call infers them from its arguments and they can appear in the return type alongside the extern type's own parameters.</p>
     <h2 id="defaults">Defaults<a class="chimera-heading-link" href="#defaults" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
-    <p>A generic parameter can have a default, the way a generic type alias can. Since <code data-language="luwu" data-highlighted="yes" class="chimera-code">with</code> is optional in Luwu and user code can <code data-language="luwu" data-highlighted="yes" class="chimera-code">declare</code> extern types, this example runs as a plain module:</p>
-    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 70"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes">declare extern <span class="hljs-keyword">type</span> <span class="hljs-title class_">Channel</span>&lt;<span class="hljs-title class_">Message</span> = <span class="hljs-type">string</span>&gt;
+    <p>A generic parameter can have a default, the way a generic type alias can. Since <code data-language="luwu" data-highlighted="yes" class="chimera-code">with</code> is optional in Luwu and user code can <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">declare</span></code> extern types, this example runs as a plain module:</p>
+    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 70"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">declare</span> <span class="hljs-keyword">extern</span> <span class="hljs-keyword">type</span> <span class="hljs-title class_">Channel</span>&lt;<span class="hljs-title class_">Message</span> = <span class="hljs-type">string</span>&gt;
     <span class="hljs-keyword">function</span> <span class="hljs-title function_">send</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, message: <span class="hljs-title class_">Message</span><span class="chimera-bracket-1">)</span>
     <span class="hljs-keyword">function</span> <span class="hljs-title function_">receive</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Message</span>?
 <span class="hljs-keyword">end</span>
 
-declare <span class="hljs-keyword">function</span> <span class="hljs-title function_">open_channel</span>&lt;<span class="hljs-title class_">Message</span>&gt;<span class="chimera-bracket-1">(</span>name: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Channel</span>&lt;<span class="hljs-title class_">Message</span>&gt;
+<span class="hljs-keyword">declare</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">open_channel</span>&lt;<span class="hljs-title class_">Message</span>&gt;<span class="chimera-bracket-1">(</span>name: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Channel</span>&lt;<span class="hljs-title class_">Message</span>&gt;
 
 <span class="hljs-keyword">type</span> <span class="hljs-title class_">Move</span> = <span class="chimera-bracket-1">{</span> x: <span class="hljs-type">number</span>, y: <span class="hljs-type">number</span> <span class="chimera-bracket-1">}</span>
 
@@ -2385,11 +2451,11 @@ but was given
 'string' is unrelated to 'Move'.</code></pre>
     <h2 id="narrowing-with-typeof">Narrowing with typeof<a class="chimera-heading-link" href="#narrowing-with-typeof" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p>Generic parameters exist only for the type checker. At runtime <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">typeof</span></code> gives the extern type's name without its parameters, and checking it narrows a union to every member with that name. Checking a field then narrows to the right instantiation:</p>
-    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 89"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes">declare extern <span class="hljs-keyword">type</span> <span class="hljs-title class_">Failure</span>&lt;<span class="hljs-title class_">Reason</span>&gt;
+    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 89"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">declare</span> <span class="hljs-keyword">extern</span> <span class="hljs-keyword">type</span> <span class="hljs-title class_">Failure</span>&lt;<span class="hljs-title class_">Reason</span>&gt;
     reason: <span class="hljs-title class_">Reason</span>
 <span class="hljs-keyword">end</span>
 
-declare <span class="hljs-keyword">function</span> <span class="hljs-title function_">load</span><span class="chimera-bracket-1">(</span>path: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span>: <span class="hljs-type">string</span> | <span class="hljs-title class_">Failure</span>&lt;<span class="hljs-type">string</span>&gt; | <span class="hljs-title class_">Failure</span>&lt;<span class="chimera-bracket-1">{</span> code: <span class="hljs-type">number</span> <span class="chimera-bracket-1">}</span>&gt;</code></pre>
+<span class="hljs-keyword">declare</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">load</span><span class="chimera-bracket-1">(</span>path: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span>: <span class="hljs-type">string</span> | <span class="hljs-title class_">Failure</span>&lt;<span class="hljs-type">string</span>&gt; | <span class="hljs-title class_">Failure</span>&lt;<span class="chimera-bracket-1">{</span> code: <span class="hljs-type">number</span> <span class="chimera-bracket-1">}</span>&gt;</code></pre>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 57"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> save = <span class="hljs-title function_ invoke__">load</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"save.dat"</span><span class="chimera-bracket-1">)</span>
 <span class="hljs-keyword">if</span> <span class="hljs-keyword">typeof</span><span class="chimera-bracket-1">(</span>save<span class="chimera-bracket-1">)</span> == <span class="hljs-string">"Failure"</span> <span class="hljs-keyword">then</span>
     <span class="hljs-keyword">if</span> <span class="hljs-keyword">typeof</span><span class="chimera-bracket-1">(</span>save.reason<span class="chimera-bracket-1">)</span> == <span class="hljs-string">"string"</span> <span class="hljs-keyword">then</span>
@@ -2404,7 +2470,7 @@ declare <span class="hljs-keyword">function</span> <span class="hljs-title funct
     <h2 id="things-to-know">Things to know<a class="chimera-heading-link" href="#things-to-know" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <ul>
       <li>Nothing at runtime records what <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">T</span></code> an extern type was used with. The host is trusted to return what its declaration says.</li>
-      <li>Inferred types include their parameters: <code data-language="luwu" data-highlighted="yes" class="chimera-code">size</code> in the first example is a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Result</span>&lt;number&gt;</code>.</li>
+      <li>Inferred types include their parameters: <code data-language="luwu" data-highlighted="yes" class="chimera-code">size</code> in the first example is a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Result</span>&lt;<span class="hljs-type">number</span>&gt;</code>.</li>
     </ul>
   </main>
   <footer data-element="SiteFooter" class="chimera-footer">

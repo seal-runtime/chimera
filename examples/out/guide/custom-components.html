@@ -382,6 +382,9 @@
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+    a > .chimera-code {
+      color: inherit;
+    }
     img {
       height: auto;
       max-width: 100%;
@@ -400,6 +403,7 @@
       background: var(--chimera-surface);
       border: 1px solid var(--chimera-border);
       border-radius: var(--chimera-radius);
+      font-size: 0.875rem;
       line-height: 1.55;
       overflow-x: auto;
       padding: var(--chimera-padding);
@@ -529,6 +533,7 @@
     .chimera-menu a {
       color: var(--chimera-muted);
       font-weight: 500;
+      white-space: nowrap;
     }
     .chimera-menu a:hover {
       color: var(--chimera-text);
@@ -538,7 +543,13 @@
       margin-left: auto;
     }
     .chimera-menu .chimera-search {
+      flex: 0 1 15rem;
       margin-left: auto;
+      min-width: 5rem;
+    }
+    .chimera-menu .chimera-search-input {
+      box-sizing: border-box;
+      width: 100%;
     }
     .chimera-menu .chimera-search ~ .chimera-theme-switcher {
       margin-left: 0;
@@ -739,6 +750,33 @@
     }
     .chimera-dropdown > summary:hover {
       color: var(--chimera-text);
+    }
+    .chimera-dropdown-linked > summary::after {
+      content: none;
+    }
+    .chimera-dropdown-linked > summary {
+      align-items: center;
+      display: inline-flex;
+      white-space: nowrap;
+    }
+    .chimera-dropdown-linked > summary > a {
+      color: inherit;
+    }
+    .chimera-dropdown-arrow::after {
+      content: "▾";
+    }
+    .chimera-dropdown-arrow {
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-grid;
+      font-size: 1.05em;
+      height: 1.6rem;
+      margin-left: 0.1rem;
+      min-width: 1.6rem;
+      place-items: center;
+    }
+    .chimera-dropdown-arrow:hover {
+      background: var(--chimera-surface);
     }
     .chimera-dropdown[open] > summary, .chimera-theme-switcher[open] > summary {
       margin-bottom: 0;
@@ -949,6 +987,13 @@
     .chimera-bracket-3 {
       color: var(--chimera-syntax-bracket-3);
     }
+    .chimera-bundle-bracket {
+      font-weight: 700;
+    }
+    .chimera-bracket-dot {
+      left: 0.3ch;
+      position: relative;
+    }
     .chimera-hoverable {
       cursor: help;
       text-decoration-skip-ink: none;
@@ -989,6 +1034,27 @@
     }
     .chimera-source-menu a:hover {
       background: var(--chimera-surface);
+    }
+    .chimera-build-error {
+      margin: 0 auto;
+      max-width: 52rem;
+      padding: 2.5rem 1rem;
+    }
+    .chimera-build-error-text {
+      color: var(--chimera-text);
+      font-family: var(--chimera-mono-font);
+      font-size: 0.85rem;
+      margin: 1rem 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .chimera-build-error-traceback {
+      color: var(--chimera-muted);
+      font-size: 0.85rem;
+      margin-top: 1.5rem;
+    }
+    .chimera-build-error-traceback > p {
+      margin: 0 0 0.4rem;
     }
     .chimera-hover-message {
       border-left: 3px solid var(--chimera-syntax-error);
@@ -2385,9 +2451,7 @@
         </aside>
       </div>
       <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 95"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Callout</span> <span class="hljs-keyword">implements</span> <span class="hljs-title class_">Component</span>, <span class="hljs-title class_">Container</span>
-    <span class="hljs-keyword">function</span> <span class="hljs-title function_">tag</span><span class="chimera-bracket-1">(</span><span class="chimera-bracket-1">)</span>: <span class="hljs-type">string</span>
-        <span class="hljs-keyword">return</span> <span class="hljs-string">"aside"</span>
-    <span class="hljs-keyword">end</span>
+    <span class="hljs-keyword">shared</span> <span class="hljs-keyword">const</span> tag = <span class="hljs-string">"aside"</span>
     <span class="hljs-keyword">function</span> <span class="hljs-title function_">__init</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, title: <span class="hljs-type">string</span>?, content: <span class="hljs-title class_">Content</span>?<span class="chimera-bracket-1">)</span>
         <span class="hljs-literal">self</span>:<span class="hljs-title function_ invoke__">add</span><span class="chimera-bracket-1">(</span><span class="hljs-title class_">Strong</span><span class="chimera-bracket-2">(</span>title<span class="chimera-bracket-2">)</span>, content<span class="chimera-bracket-1">)</span>
     <span class="hljs-keyword">end</span>
@@ -2433,6 +2497,7 @@
     <p>The <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Writer</span></code> knows about the page being rendered, including its path, the site's pages and the themes on offer. <code data-language="luwu" data-highlighted="yes" class="chimera-code">out:<span class="hljs-title function_ invoke__">href_to</span><span class="chimera-bracket-1">(</span>path<span class="chimera-bracket-1">)</span></code> turns a path from the site's root into a link that works from the current page.</p>
     <h2 id="printing-in-the-terminal">Printing in the terminal<a class="chimera-heading-link" href="#printing-in-the-terminal" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>warning<span class="chimera-bracket-1">)</span></code> shows the element in the terminal as a tree rather than as HTML. Override <code data-language="luwu" data-highlighted="yes" class="chimera-code">outline</code> to change the one-line summary each node gets.</p>
+    <p>String interpolation doesn't give the tree: <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-string">`see </span><span class="hljs-subst">{warning}</span><span class="hljs-string">`</span></code> embeds the element, so a paragraph built from that string holds it. To put the tree in a log line, call <code data-language="luwu" data-highlighted="yes" class="chimera-code">warning:<span class="hljs-title function_ invoke__">debug</span><span class="chimera-bracket-1">(</span><span class="chimera-bracket-1">)</span></code>.</p>
   </main>
   <footer data-element="SiteFooter" class="chimera-footer">
     <div data-element="Grid" class="chimera-grid chimera-footer-columns" style="--chimera-grid-min: 10rem; gap: 1.5rem 2rem">

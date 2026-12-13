@@ -382,6 +382,9 @@
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+    a > .chimera-code {
+      color: inherit;
+    }
     img {
       height: auto;
       max-width: 100%;
@@ -400,6 +403,7 @@
       background: var(--chimera-surface);
       border: 1px solid var(--chimera-border);
       border-radius: var(--chimera-radius);
+      font-size: 0.875rem;
       line-height: 1.55;
       overflow-x: auto;
       padding: var(--chimera-padding);
@@ -529,6 +533,7 @@
     .chimera-menu a {
       color: var(--chimera-muted);
       font-weight: 500;
+      white-space: nowrap;
     }
     .chimera-menu a:hover {
       color: var(--chimera-text);
@@ -538,7 +543,13 @@
       margin-left: auto;
     }
     .chimera-menu .chimera-search {
+      flex: 0 1 15rem;
       margin-left: auto;
+      min-width: 5rem;
+    }
+    .chimera-menu .chimera-search-input {
+      box-sizing: border-box;
+      width: 100%;
     }
     .chimera-menu .chimera-search ~ .chimera-theme-switcher {
       margin-left: 0;
@@ -739,6 +750,33 @@
     }
     .chimera-dropdown > summary:hover {
       color: var(--chimera-text);
+    }
+    .chimera-dropdown-linked > summary::after {
+      content: none;
+    }
+    .chimera-dropdown-linked > summary {
+      align-items: center;
+      display: inline-flex;
+      white-space: nowrap;
+    }
+    .chimera-dropdown-linked > summary > a {
+      color: inherit;
+    }
+    .chimera-dropdown-arrow::after {
+      content: "▾";
+    }
+    .chimera-dropdown-arrow {
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-grid;
+      font-size: 1.05em;
+      height: 1.6rem;
+      margin-left: 0.1rem;
+      min-width: 1.6rem;
+      place-items: center;
+    }
+    .chimera-dropdown-arrow:hover {
+      background: var(--chimera-surface);
     }
     .chimera-dropdown[open] > summary, .chimera-theme-switcher[open] > summary {
       margin-bottom: 0;
@@ -949,6 +987,13 @@
     .chimera-bracket-3 {
       color: var(--chimera-syntax-bracket-3);
     }
+    .chimera-bundle-bracket {
+      font-weight: 700;
+    }
+    .chimera-bracket-dot {
+      left: 0.3ch;
+      position: relative;
+    }
     .chimera-hoverable {
       cursor: help;
       text-decoration-skip-ink: none;
@@ -989,6 +1034,27 @@
     }
     .chimera-source-menu a:hover {
       background: var(--chimera-surface);
+    }
+    .chimera-build-error {
+      margin: 0 auto;
+      max-width: 52rem;
+      padding: 2.5rem 1rem;
+    }
+    .chimera-build-error-text {
+      color: var(--chimera-text);
+      font-family: var(--chimera-mono-font);
+      font-size: 0.85rem;
+      margin: 1rem 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .chimera-build-error-traceback {
+      color: var(--chimera-muted);
+      font-size: 0.85rem;
+      margin-top: 1.5rem;
+    }
+    .chimera-build-error-traceback > p {
+      margin: 0 0 0.4rem;
     }
     .chimera-hover-message {
       border-left: 3px solid var(--chimera-syntax-error);
@@ -2382,7 +2448,7 @@ account:<span class="hljs-title function_ invoke__">deposit</span><span class="c
     <p>Classes are also faster than metatable objects. Objects take less memory than tables, and reading or writing a field skips the key lookup a table needs. At <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-comment">--!optimize 2</span></code>, Luwu can also copy small methods straight into the code that calls them. You don't need to do anything special to get this: write classes, and the compiler does the rest.</p>
     <p><a data-element="PageLink" data-page="luwu/classes-and-traits/performance-innovations.html" href="classes-and-traits/performance-innovations.html">See Performance Innovations →</a></p>
     <h3 id="inheritance-through-traits">Inheritance through traits<a class="chimera-heading-link" href="#inheritance-through-traits" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h3>
-    <p>Upstream Luau is adding classical inheritance through <code data-language="luwu" data-highlighted="yes" class="chimera-code">open <span class="hljs-keyword">class</span></code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code">extends</code>. Luwu takes the useful parts of inheritance and calls them traits. A trait gives classes shared methods with default implementations they can override, lists members each class is expected to provide, and can require other traits.</p>
+    <p>Upstream Luau is adding classical inheritance through <code data-language="luwu" data-highlighted="yes" class="chimera-code">open <span class="hljs-keyword">class</span></code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">extends</span></code>. Luwu takes the useful parts of inheritance and calls them traits. A trait gives classes shared methods with default implementations they can override, lists members each class is expected to provide, and can require other traits.</p>
     <p>What Luwu leaves out is the confusing part of classical inheritance. Building an object only ever runs its own class's constructor. There's no is-a identity either: an object belongs to exactly one class, and <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">class</span>.isinstance</code> checks that class alone. Whether an object has some trait's behavior is a separate question, answered by <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">class</span>.implements</code>. Traits are covered further down.</p>
     <h2 id="classes">Classes<a class="chimera-heading-link" href="#classes" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <h3 id="your-first-class">Your first class<a class="chimera-heading-link" href="#your-first-class" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h3>
@@ -2597,7 +2663,8 @@ hp -= <span class="hljs-number">90</span>
         <span class="hljs-keyword">return</span> <span class="hljs-title class_">Money</span><span class="chimera-bracket-1">(</span>units, cents % <span class="hljs-number">100</span>, <span class="hljs-literal">self</span>.currency<span class="chimera-bracket-1">)</span>
     <span class="hljs-keyword">end</span>
     <span class="hljs-keyword">public</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">__eq</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, other: <span class="hljs-title class_">Money</span><span class="chimera-bracket-1">)</span>: <span class="hljs-type">boolean</span>
-        <span class="hljs-keyword">return</span> <span class="hljs-literal">self</span>.units == other.units
+        <span class="hljs-keyword">return</span>
+            <span class="hljs-literal">self</span>.units == other.units
             <span class="hljs-keyword">and</span> <span class="hljs-literal">self</span>.cents == other.cents
             <span class="hljs-keyword">and</span> <span class="hljs-literal">self</span>.currency == other.currency
     <span class="hljs-keyword">end</span>

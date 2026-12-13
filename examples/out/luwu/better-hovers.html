@@ -382,6 +382,9 @@
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+    a > .chimera-code {
+      color: inherit;
+    }
     img {
       height: auto;
       max-width: 100%;
@@ -400,6 +403,7 @@
       background: var(--chimera-surface);
       border: 1px solid var(--chimera-border);
       border-radius: var(--chimera-radius);
+      font-size: 0.875rem;
       line-height: 1.55;
       overflow-x: auto;
       padding: var(--chimera-padding);
@@ -529,6 +533,7 @@
     .chimera-menu a {
       color: var(--chimera-muted);
       font-weight: 500;
+      white-space: nowrap;
     }
     .chimera-menu a:hover {
       color: var(--chimera-text);
@@ -538,7 +543,13 @@
       margin-left: auto;
     }
     .chimera-menu .chimera-search {
+      flex: 0 1 15rem;
       margin-left: auto;
+      min-width: 5rem;
+    }
+    .chimera-menu .chimera-search-input {
+      box-sizing: border-box;
+      width: 100%;
     }
     .chimera-menu .chimera-search ~ .chimera-theme-switcher {
       margin-left: 0;
@@ -739,6 +750,33 @@
     }
     .chimera-dropdown > summary:hover {
       color: var(--chimera-text);
+    }
+    .chimera-dropdown-linked > summary::after {
+      content: none;
+    }
+    .chimera-dropdown-linked > summary {
+      align-items: center;
+      display: inline-flex;
+      white-space: nowrap;
+    }
+    .chimera-dropdown-linked > summary > a {
+      color: inherit;
+    }
+    .chimera-dropdown-arrow::after {
+      content: "▾";
+    }
+    .chimera-dropdown-arrow {
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-grid;
+      font-size: 1.05em;
+      height: 1.6rem;
+      margin-left: 0.1rem;
+      min-width: 1.6rem;
+      place-items: center;
+    }
+    .chimera-dropdown-arrow:hover {
+      background: var(--chimera-surface);
     }
     .chimera-dropdown[open] > summary, .chimera-theme-switcher[open] > summary {
       margin-bottom: 0;
@@ -949,6 +987,13 @@
     .chimera-bracket-3 {
       color: var(--chimera-syntax-bracket-3);
     }
+    .chimera-bundle-bracket {
+      font-weight: 700;
+    }
+    .chimera-bracket-dot {
+      left: 0.3ch;
+      position: relative;
+    }
     .chimera-hoverable {
       cursor: help;
       text-decoration-skip-ink: none;
@@ -989,6 +1034,27 @@
     }
     .chimera-source-menu a:hover {
       background: var(--chimera-surface);
+    }
+    .chimera-build-error {
+      margin: 0 auto;
+      max-width: 52rem;
+      padding: 2.5rem 1rem;
+    }
+    .chimera-build-error-text {
+      color: var(--chimera-text);
+      font-family: var(--chimera-mono-font);
+      font-size: 0.85rem;
+      margin: 1rem 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .chimera-build-error-traceback {
+      color: var(--chimera-muted);
+      font-size: 0.85rem;
+      margin-top: 1.5rem;
+    }
+    .chimera-build-error-traceback > p {
+      margin: 0 0 0.4rem;
     }
     .chimera-hover-message {
       border-left: 3px solid var(--chimera-syntax-error);
@@ -2391,14 +2457,14 @@ nyla:<span class="hljs-title function_ invoke__"><span class="chimera-hoverable"
 <span class="hljs-keyword">end</span></code></pre><hr><p>A cat that can be fed.</p></template><template data-hover="10" data-spans="11.6-11.9"><pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 39"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">function</span> <span class="hljs-title function_">Cat</span>:<span class="hljs-title function_ invoke__">feed</span><span class="chimera-bracket-1">(</span>amount: <span class="hljs-type">number</span>?<span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Cat</span></code></pre><p><em>Method of</em> <code data-language="luwu" data-plain class="chimera-code">Cat</code></p><hr><p>Feeds the cat, so it's less hungry.</p></template></code></pre>
     <p>Access specifiers like <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">public</span></code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">private</span></code> explain the rules they bring, so you don't need to look them up.</p>
     <h2 id="traits">Traits<a class="chimera-heading-link" href="#traits" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
-    <p>A class's hover marks the members it gets from a trait, like <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-comment">-- from Health</span></code>. A trait method returning <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Self</span></code> shows the class you called it on: <code data-language="luwu" data-highlighted="yes" class="chimera-code">ada</code> is a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Player</span></code>, not just <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Health</span></code>.</p>
+    <p>A class's hover marks the members it gets from a trait, like <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-comment">-- from Health</span></code>. A trait method returning <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-literal">Self</span></code> shows the class you called it on: <code data-language="luwu" data-highlighted="yes" class="chimera-code">ada</code> is a <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Player</span></code>, not just <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-title class_">Health</span></code>.</p>
     <pre data-element="CodeBlock" data-language="luwu" data-line-numbers data-copyable class="chimera-code-block" style="--chimera-code-columns: 83"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><span class="chimera-line-numbers" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-comment">--- Something that takes damage and can run out of health.</span>
 <span class="hljs-keyword">trait</span> <span class="hljs-title class_"><span class="chimera-hoverable" data-hover="1">Health</span></span>
     <span class="hljs-keyword"><span class="chimera-hoverable" data-hover="2">expect</span></span> max_health: <span class="hljs-type">number</span>
     health = <span class="hljs-number">100</span>
 
     <span class="hljs-comment">--- Takes `amount` off [Health], never going below zero, like [math.max] would.</span>
-    <span class="hljs-keyword">function</span> <span class="hljs-title function_"><span class="chimera-hoverable" data-hover="3">damage</span></span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, amount: <span class="hljs-type">number</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Self</span>
+    <span class="hljs-keyword">function</span> <span class="hljs-title function_"><span class="chimera-hoverable" data-hover="3">damage</span></span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, amount: <span class="hljs-type">number</span><span class="chimera-bracket-1">)</span>: <span class="hljs-literal">Self</span>
         <span class="hljs-literal">self</span>.health = <span class="hljs-built_in">math</span>.<span class="hljs-title function_ invoke__">max</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>.health - amount, <span class="hljs-number">0</span><span class="chimera-bracket-1">)</span>
         <span class="hljs-keyword">return</span> <span class="hljs-literal">self</span>
     <span class="hljs-keyword">end</span>
@@ -2413,12 +2479,12 @@ nyla:<span class="hljs-title function_ invoke__"><span class="chimera-hoverable"
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>ada.<span class="chimera-hoverable" data-hover="8">health</span><span class="chimera-bracket-1">)</span><template data-hover="1" data-spans="2.7-2.12"><pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 53"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">trait</span> <span class="hljs-title class_">Health</span>
     <span class="hljs-keyword">expect</span> max_health: <span class="hljs-type">number</span>
     health: <span class="hljs-type">number</span>
-    <span class="hljs-keyword">function</span> <span class="hljs-title function_">damage</span>&lt;<span class="hljs-title class_">Self</span>&gt;<span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, amount: <span class="hljs-type">number</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Self</span>
+    <span class="hljs-keyword">function</span> <span class="hljs-title function_">damage</span>&lt;<span class="hljs-literal">Self</span>&gt;<span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, amount: <span class="hljs-type">number</span><span class="chimera-bracket-1">)</span>: <span class="hljs-literal">Self</span>
 <span class="hljs-keyword">end</span></code></pre><hr><p>Something that takes damage and can run out of health.</p></template><template data-hover="2" data-spans="3.5-3.10"><p>Marks a member of a trait that every implementing class must declare itself.</p><pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 86"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">trait</span> <span class="hljs-title class_">Tool</span>
     <span class="hljs-keyword">expect</span> <span class="hljs-keyword">private</span> model: <span class="hljs-title class_">Model</span>
     <span class="hljs-keyword">expect</span> <span class="hljs-keyword">public</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">equipped</span>?<span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span><span class="chimera-bracket-1">)</span> <span class="hljs-comment">-- `?`: classes may leave this one out</span>
     <span class="hljs-keyword">expect</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">__init</span><span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>, props: <span class="hljs-title class_">Props</span><span class="chimera-bracket-1">)</span> <span class="hljs-comment">-- a constructor taking these arguments</span>
-<span class="hljs-keyword">end</span></code></pre></template><template data-hover="3" data-spans="7.14-7.19"><pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 62"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">public</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">damage</span>&lt;<span class="hljs-title class_">Self</span>&gt;<span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>: <span class="hljs-title class_">Self</span>, amount: <span class="hljs-type">number</span><span class="chimera-bracket-1">)</span>: <span class="hljs-title class_">Self</span></code></pre><hr><p>Takes <code data-language="luwu" data-plain class="chimera-code">amount</code> off Health, never going below zero, like <a href="https://luau.org/library#math-library" target="_blank" rel="noopener noreferrer">math.max</a> would.</p></template><template data-hover="4" data-spans="14.7-14.12"><pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 65"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Player</span><span class="chimera-bracket-1">(</span>name: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span> <span class="hljs-keyword">implements</span> <span class="hljs-title class_">Health</span>
+<span class="hljs-keyword">end</span></code></pre></template><template data-hover="3" data-spans="7.14-7.19"><pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 62"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">public</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">damage</span>&lt;<span class="hljs-literal">Self</span>&gt;<span class="chimera-bracket-1">(</span><span class="hljs-literal">self</span>: <span class="hljs-literal">Self</span>, amount: <span class="hljs-type">number</span><span class="chimera-bracket-1">)</span>: <span class="hljs-literal">Self</span></code></pre><hr><p>Takes <code data-language="luwu" data-plain class="chimera-code">amount</code> off Health, never going below zero, like <a href="https://luau.org/library#math-library" target="_blank" rel="noopener noreferrer">math.max</a> would.</p></template><template data-hover="4" data-spans="14.7-14.12"><pre data-element="CodeBlock" data-language="luwu" class="chimera-code-block" style="--chimera-code-columns: 65"><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Player</span><span class="chimera-bracket-1">(</span>name: <span class="hljs-type">string</span><span class="chimera-bracket-1">)</span> <span class="hljs-keyword">implements</span> <span class="hljs-title class_">Health</span>
     <span class="hljs-keyword">const</span> name: <span class="hljs-type">string</span>
     max_health: <span class="hljs-type">number</span>
     health: <span class="hljs-type">number</span>  <span class="hljs-comment">-- from Health</span>

@@ -382,6 +382,9 @@
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+    a > .chimera-code {
+      color: inherit;
+    }
     img {
       height: auto;
       max-width: 100%;
@@ -400,6 +403,7 @@
       background: var(--chimera-surface);
       border: 1px solid var(--chimera-border);
       border-radius: var(--chimera-radius);
+      font-size: 0.875rem;
       line-height: 1.55;
       overflow-x: auto;
       padding: var(--chimera-padding);
@@ -529,6 +533,7 @@
     .chimera-menu a {
       color: var(--chimera-muted);
       font-weight: 500;
+      white-space: nowrap;
     }
     .chimera-menu a:hover {
       color: var(--chimera-text);
@@ -538,7 +543,13 @@
       margin-left: auto;
     }
     .chimera-menu .chimera-search {
+      flex: 0 1 15rem;
       margin-left: auto;
+      min-width: 5rem;
+    }
+    .chimera-menu .chimera-search-input {
+      box-sizing: border-box;
+      width: 100%;
     }
     .chimera-menu .chimera-search ~ .chimera-theme-switcher {
       margin-left: 0;
@@ -739,6 +750,33 @@
     }
     .chimera-dropdown > summary:hover {
       color: var(--chimera-text);
+    }
+    .chimera-dropdown-linked > summary::after {
+      content: none;
+    }
+    .chimera-dropdown-linked > summary {
+      align-items: center;
+      display: inline-flex;
+      white-space: nowrap;
+    }
+    .chimera-dropdown-linked > summary > a {
+      color: inherit;
+    }
+    .chimera-dropdown-arrow::after {
+      content: "▾";
+    }
+    .chimera-dropdown-arrow {
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-grid;
+      font-size: 1.05em;
+      height: 1.6rem;
+      margin-left: 0.1rem;
+      min-width: 1.6rem;
+      place-items: center;
+    }
+    .chimera-dropdown-arrow:hover {
+      background: var(--chimera-surface);
     }
     .chimera-dropdown[open] > summary, .chimera-theme-switcher[open] > summary {
       margin-bottom: 0;
@@ -949,6 +987,13 @@
     .chimera-bracket-3 {
       color: var(--chimera-syntax-bracket-3);
     }
+    .chimera-bundle-bracket {
+      font-weight: 700;
+    }
+    .chimera-bracket-dot {
+      left: 0.3ch;
+      position: relative;
+    }
     .chimera-hoverable {
       cursor: help;
       text-decoration-skip-ink: none;
@@ -989,6 +1034,27 @@
     }
     .chimera-source-menu a:hover {
       background: var(--chimera-surface);
+    }
+    .chimera-build-error {
+      margin: 0 auto;
+      max-width: 52rem;
+      padding: 2.5rem 1rem;
+    }
+    .chimera-build-error-text {
+      color: var(--chimera-text);
+      font-family: var(--chimera-mono-font);
+      font-size: 0.85rem;
+      margin: 1rem 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .chimera-build-error-traceback {
+      color: var(--chimera-muted);
+      font-size: 0.85rem;
+      margin-top: 1.5rem;
+    }
+    .chimera-build-error-traceback > p {
+      margin: 0 0 0.4rem;
     }
     .chimera-hover-message {
       border-left: 3px solid var(--chimera-syntax-error);
@@ -2346,15 +2412,15 @@
     <p>In Luwu, you list the names once:</p>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 59"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> player = <span class="chimera-bracket-1">{</span> name = <span class="hljs-string">"Ada"</span>, level = <span class="hljs-number">12</span>, <span class="hljs-keyword">class</span> = <span class="hljs-string">"Mage"</span> <span class="chimera-bracket-1">}</span>
 
-<span class="hljs-keyword">const</span> <span class="chimera-bracket-1">.{</span> name, level <span class="chimera-bracket-1">}</span> = player
+<span class="hljs-keyword">const</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> name, level <span class="chimera-bracket-1">}</span> = player
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>name, level<span class="chimera-bracket-1">)</span></code></pre>
-    <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="chimera-bracket-1">.{</span> name, level <span class="chimera-bracket-1">}</span></code> reads <code data-language="luwu" data-highlighted="yes" class="chimera-code">player.name</code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code">player.level</code>. The table is evaluated once.</p>
+    <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> name, level <span class="chimera-bracket-1">}</span></code> reads <code data-language="luwu" data-highlighted="yes" class="chimera-code">player.name</code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code">player.level</code>. The table is evaluated once.</p>
     <nav data-element="TableOfContents" data-scope="page" data-depth="3" class="chimera-toc"><details open><summary>Contents</summary><div class="chimera-toc-columns"><section><p class="chimera-toc-title">On this page</p><ul><li><a href="#renaming-with-as">Renaming with as</a></li><li><a href="#nested-tables">Nested tables</a></li><li><a href="#keeping-the-whole-value">Keeping the whole value</a></li><li><a href="#imports">Imports</a></li><li><a href="#loops">Loops</a></li><li><a href="#in-if-local">In if local</a></li><li><a href="#building-tables-with">Building tables with .{ }</a></li><li><a href="#things-to-know">Things to know</a></li></ul></section></div></details></nav>
     <h2 id="renaming-with-as">Renaming with as<a class="chimera-heading-link" href="#renaming-with-as" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p>Use <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">as</span></code> to give a field a different local name. The field's name comes first.</p>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 50"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> response = <span class="chimera-bracket-1">{</span> status = <span class="hljs-number">200</span>, body = <span class="hljs-string">"ok"</span> <span class="chimera-bracket-1">}</span>
 
-<span class="hljs-keyword">const</span> <span class="chimera-bracket-1">.{</span> status <span class="hljs-keyword">as</span> code, body <span class="hljs-keyword">as</span> text <span class="chimera-bracket-1">}</span> = response
+<span class="hljs-keyword">const</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> status <span class="hljs-keyword">as</span> code, body <span class="hljs-keyword">as</span> text <span class="chimera-bracket-1">}</span> = response
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>code, text<span class="chimera-bracket-1">)</span></code></pre>
     <h2 id="nested-tables">Nested tables<a class="chimera-heading-link" href="#nested-tables" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p>Patterns nest. Add a dot and braces after a name to reach inside it.</p>
@@ -2363,12 +2429,12 @@
     address = <span class="chimera-bracket-2">{</span> city = <span class="hljs-string">"London"</span>, country = <span class="hljs-string">"UK"</span> <span class="chimera-bracket-2">}</span>,
 <span class="chimera-bracket-1">}</span>
 
-<span class="hljs-keyword">const</span> <span class="chimera-bracket-1">.{</span> name, address<span class="chimera-bracket-2">.{</span> city <span class="chimera-bracket-2">}</span> <span class="chimera-bracket-1">}</span> = user
+<span class="hljs-keyword">const</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> name, address<span class="chimera-bracket-2"><span class="chimera-bracket-dot">.</span>{</span> city <span class="chimera-bracket-2">}</span> <span class="chimera-bracket-1">}</span> = user
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>name, city, address.country<span class="chimera-bracket-1">)</span></code></pre>
-    <p><code data-language="luwu" data-highlighted="yes" class="chimera-code">address<span class="chimera-bracket-1">.{</span> city <span class="chimera-bracket-1">}</span></code> binds both <code data-language="luwu" data-highlighted="yes" class="chimera-code">address</code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code">city</code>. To skip <code data-language="luwu" data-highlighted="yes" class="chimera-code">address</code>, rename it into a pattern:</p>
+    <p><code data-language="luwu" data-highlighted="yes" class="chimera-code">address<span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> city <span class="chimera-bracket-1">}</span></code> binds both <code data-language="luwu" data-highlighted="yes" class="chimera-code">address</code> and <code data-language="luwu" data-highlighted="yes" class="chimera-code">city</code>. To skip <code data-language="luwu" data-highlighted="yes" class="chimera-code">address</code>, rename it into a pattern:</p>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 62"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> user = <span class="chimera-bracket-1">{</span> address = <span class="chimera-bracket-2">{</span> city = <span class="hljs-string">"London"</span>, country = <span class="hljs-string">"UK"</span> <span class="chimera-bracket-2">}</span> <span class="chimera-bracket-1">}</span>
 
-<span class="hljs-keyword">const</span> <span class="chimera-bracket-1">.{</span> address <span class="hljs-keyword">as</span> <span class="chimera-bracket-2">.{</span> city, country <span class="chimera-bracket-2">}</span> <span class="chimera-bracket-1">}</span> = user
+<span class="hljs-keyword">const</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> address <span class="hljs-keyword">as</span> <span class="chimera-bracket-2"><span class="chimera-bracket-dot">.</span>{</span> city, country <span class="chimera-bracket-2">}</span> <span class="chimera-bracket-1">}</span> = user
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>city, country<span class="chimera-bracket-1">)</span></code></pre>
     <h2 id="keeping-the-whole-value">Keeping the whole value<a class="chimera-heading-link" href="#keeping-the-whole-value" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p>Put a name before the braces to bind the whole table too.</p>
@@ -2376,17 +2442,17 @@
     <span class="hljs-keyword">return</span> <span class="chimera-bracket-1">{</span> width = <span class="hljs-number">1280</span>, height = <span class="hljs-number">720</span>, title = <span class="hljs-string">"Game"</span> <span class="chimera-bracket-1">}</span>
 <span class="hljs-keyword">end</span>
 
-<span class="hljs-keyword">const</span> config<span class="chimera-bracket-1">.{</span> width, height <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">load_config</span><span class="chimera-bracket-1">(</span><span class="chimera-bracket-1">)</span>
+<span class="hljs-keyword">const</span> config<span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> width, height <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">load_config</span><span class="chimera-bracket-1">(</span><span class="chimera-bracket-1">)</span>
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>width * height, config.title<span class="chimera-bracket-1">)</span></code></pre>
     <h2 id="imports">Imports<a class="chimera-heading-link" href="#imports" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <p>Destructuring shines at the top of a file. Take just what you need from a module.</p>
-    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 73"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> <span class="chimera-bracket-1">.{</span> readfile, writefile <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">require</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"@std/fs"</span><span class="chimera-bracket-1">)</span>
-<span class="hljs-keyword">const</span> fs<span class="chimera-bracket-1">.{</span> path <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">require</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"@std/fs"</span><span class="chimera-bracket-1">)</span>
+    <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 73"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> readfile, writefile <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">require</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"@std/fs"</span><span class="chimera-bracket-1">)</span>
+<span class="hljs-keyword">const</span> fs<span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> path <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">require</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"@std/fs"</span><span class="chimera-bracket-1">)</span>
 
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span><span class="hljs-keyword">typeof</span><span class="chimera-bracket-2">(</span>readfile<span class="chimera-bracket-2">)</span>, <span class="hljs-keyword">typeof</span><span class="chimera-bracket-2">(</span>writefile<span class="chimera-bracket-2">)</span>, <span class="hljs-keyword">typeof</span><span class="chimera-bracket-2">(</span>path.join<span class="chimera-bracket-2">)</span>, <span class="hljs-keyword">typeof</span><span class="chimera-bracket-2">(</span>fs<span class="chimera-bracket-2">)</span><span class="chimera-bracket-1">)</span></code></pre>
-    <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">type</span> <span class="chimera-bracket-1">.{</span> ... <span class="chimera-bracket-1">}</span> = <span class="hljs-type">module</span></code> does the same for a module's exported types:</p>
+    <p><code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="hljs-keyword">type</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> ... <span class="chimera-bracket-1">}</span> = <span class="hljs-type">module</span></code> does the same for a module's exported types:</p>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 52"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> process = <span class="hljs-title function_ invoke__">require</span><span class="chimera-bracket-1">(</span><span class="hljs-string">"@std/process"</span><span class="chimera-bracket-1">)</span>
-<span class="hljs-keyword">type</span> <span class="chimera-bracket-1">.{</span> <span class="hljs-title class_">RunResult</span> <span class="chimera-bracket-1">}</span> = <span class="hljs-type">process</span>
+<span class="hljs-keyword">type</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> <span class="hljs-title class_">RunResult</span> <span class="chimera-bracket-1">}</span> = <span class="hljs-type">process</span>
 
 <span class="hljs-keyword">const</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">succeeded</span><span class="chimera-bracket-1">(</span>result: <span class="hljs-title class_">RunResult</span><span class="chimera-bracket-1">)</span>: <span class="hljs-type">boolean</span>
     <span class="hljs-keyword">return</span> result.ok
@@ -2400,7 +2466,7 @@
     <span class="chimera-bracket-2">{</span> title = <span class="hljs-string">"Hyperion"</span>, year = <span class="hljs-number">1989</span> <span class="chimera-bracket-2">}</span>,
 <span class="chimera-bracket-1">}</span>
 
-<span class="hljs-keyword">for</span> _, <span class="chimera-bracket-1">.{</span> title, year <span class="chimera-bracket-1">}</span> <span class="hljs-keyword">in</span> books <span class="hljs-keyword">do</span>
+<span class="hljs-keyword">for</span> _, <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> title, year <span class="chimera-bracket-1">}</span> <span class="hljs-keyword">in</span> books <span class="hljs-keyword">do</span>
     <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span><span class="hljs-string">`</span><span class="hljs-subst">{title}</span><span class="hljs-string"> came out in </span><span class="hljs-subst">{year}</span><span class="hljs-string">`</span><span class="chimera-bracket-1">)</span>
 <span class="hljs-keyword">end</span></code></pre>
     <h2 id="in-if-local">In if local<a class="chimera-heading-link" href="#in-if-local" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
@@ -2409,7 +2475,7 @@
     <span class="hljs-keyword">return</span> <span class="hljs-keyword">if</span> id == <span class="hljs-number">1</span> <span class="hljs-keyword">then</span> <span class="chimera-bracket-1">{</span> name = <span class="hljs-string">"Ada"</span>, email = <span class="hljs-string">"ada@example.com"</span> <span class="chimera-bracket-1">}</span> <span class="hljs-keyword">else</span> <span class="chimera-bracket-1">{</span><span class="chimera-bracket-1">}</span>
 <span class="hljs-keyword">end</span>
 
-<span class="hljs-keyword">if</span> <span class="hljs-keyword">const</span> <span class="chimera-bracket-1">.{</span> name, email <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">lookup</span><span class="chimera-bracket-1">(</span><span class="hljs-number">1</span><span class="chimera-bracket-1">)</span> <span class="hljs-keyword">then</span>
+<span class="hljs-keyword">if</span> <span class="hljs-keyword">const</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> name, email <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">lookup</span><span class="chimera-bracket-1">(</span><span class="hljs-number">1</span><span class="chimera-bracket-1">)</span> <span class="hljs-keyword">then</span>
     <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span><span class="hljs-string">`Mail </span><span class="hljs-subst">{name}</span><span class="hljs-string"> at </span><span class="hljs-subst">{email}</span><span class="hljs-string">`</span><span class="chimera-bracket-1">)</span>
 <span class="hljs-keyword">end</span></code></pre>
     <h2 id="building-tables-with">Building tables with .{ }<a class="chimera-heading-link" href="#building-tables-with" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
@@ -2417,7 +2483,7 @@
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 46"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> name = <span class="hljs-string">"Ada"</span>
 <span class="hljs-keyword">const</span> email = <span class="hljs-string">"ada@example.com"</span>
 
-<span class="hljs-keyword">const</span> user = <span class="chimera-bracket-1">.{</span> name, email, verified = <span class="hljs-literal">true</span> <span class="chimera-bracket-1">}</span>
+<span class="hljs-keyword">const</span> user = <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> name, email, verified = <span class="hljs-literal">true</span> <span class="chimera-bracket-1">}</span>
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>user.name, user.email, user.verified<span class="chimera-bracket-1">)</span></code></pre>
     <p>It's handy for returning several values by name:</p>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 62"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">const</span> <span class="hljs-keyword">function</span> <span class="hljs-title function_">stats</span><span class="chimera-bracket-1">(</span>numbers: <span class="chimera-bracket-2">{</span> <span class="hljs-type">number</span> <span class="chimera-bracket-2">}</span><span class="chimera-bracket-1">)</span>
@@ -2428,10 +2494,10 @@
         sum += n
     <span class="hljs-keyword">end</span>
     <span class="hljs-keyword">const</span> average = sum / #numbers
-    <span class="hljs-keyword">return</span> <span class="chimera-bracket-1">.{</span> min, max, average <span class="chimera-bracket-1">}</span>
+    <span class="hljs-keyword">return</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> min, max, average <span class="chimera-bracket-1">}</span>
 <span class="hljs-keyword">end</span>
 
-<span class="hljs-keyword">const</span> <span class="chimera-bracket-1">.{</span> min, max, average <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">stats</span><span class="chimera-bracket-1">(</span><span class="chimera-bracket-2">{</span> <span class="hljs-number">4</span>, <span class="hljs-number">8</span>, <span class="hljs-number">15</span>, <span class="hljs-number">16</span>, <span class="hljs-number">23</span>, <span class="hljs-number">42</span> <span class="chimera-bracket-2">}</span><span class="chimera-bracket-1">)</span>
+<span class="hljs-keyword">const</span> <span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> min, max, average <span class="chimera-bracket-1">}</span> = <span class="hljs-title function_ invoke__">stats</span><span class="chimera-bracket-1">(</span><span class="chimera-bracket-2">{</span> <span class="hljs-number">4</span>, <span class="hljs-number">8</span>, <span class="hljs-number">15</span>, <span class="hljs-number">16</span>, <span class="hljs-number">23</span>, <span class="hljs-number">42</span> <span class="chimera-bracket-2">}</span><span class="chimera-bracket-1">)</span>
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>min, max, average<span class="chimera-bracket-1">)</span></code></pre>
     <p>It also builds plain old data (POD) classes:</p>
     <pre data-element="CodeBlock" data-language="luwu" data-copyable class="chimera-code-block" style="--chimera-code-columns: 35"><button type="button" class="chimera-copy" aria-label="Copy code" onclick="chimera.copy(this)">Copy</button><code class="hljs language-luwu" data-highlighted="yes"><span class="hljs-keyword">class</span> <span class="hljs-title class_">Color</span>
@@ -2441,14 +2507,14 @@
 <span class="hljs-keyword">end</span>
 
 <span class="hljs-keyword">const</span> r, g, b = <span class="hljs-number">255</span>, <span class="hljs-number">128</span>, <span class="hljs-number">0</span>
-<span class="hljs-keyword">const</span> orange = <span class="hljs-title class_">Color</span><span class="chimera-bracket-1">.{</span> r, g, b <span class="chimera-bracket-1">}</span>
+<span class="hljs-keyword">const</span> orange = <span class="hljs-title class_">Color</span><span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> r, g, b <span class="chimera-bracket-1">}</span>
 <span class="hljs-title function_ invoke__">print</span><span class="chimera-bracket-1">(</span>orange.r, orange.g, orange.b<span class="chimera-bracket-1">)</span></code></pre>
     <h2 id="things-to-know">Things to know<a class="chimera-heading-link" href="#things-to-know" aria-label="Link to this section" onclick="chimera.copyLink(this)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a></h2>
     <ul>
       <li>Destructuring reads fields by name. A missing field on a plain table gives nil.</li>
       <li>On a class object, a missing field is an error, like any other read.</li>
       <li>Function parameters can't be destructured. Destructure inside the function instead.</li>
-      <li>You can't assign to a pattern. <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="chimera-bracket-1">.{</span> a, b <span class="chimera-bracket-1">}</span> = t</code> without const or local is an error.</li>
+      <li>You can't assign to a pattern. <code data-language="luwu" data-highlighted="yes" class="chimera-code"><span class="chimera-bracket-1"><span class="chimera-bracket-dot">.</span>{</span> a, b <span class="chimera-bracket-1">}</span> = t</code> without const or local is an error.</li>
     </ul>
   </main>
   <footer data-element="SiteFooter" class="chimera-footer">
